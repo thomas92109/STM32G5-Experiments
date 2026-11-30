@@ -162,3 +162,43 @@ to keep in mind and report to ST if needed.
 5. **Build** with `cube cmake` presets (not PATH CMake), then run the build-environment-setup check.
 6. Run an **errata check** (errata-hunter, ES0656) for USB, RCC/CRS and LPUART before writing application code.
 7. Program only after an explicit approval naming image path + SHA-256.
+
+---
+
+## Update A: native agent integration (second Claude Code session)
+
+After restarting Claude Code in this folder:
+
+| Check | Mechanism | Result |
+|---|---|---|
+| Skills loaded | Claude Code skill list | 31 `cube-agentic-ai-*` skills; routing skill invoked natively |
+| MCP servers loaded | native tools `mcp__<server>__*` | `cubeprog` (11 tools), `stm32-sidekick-kb` (2), `stm32-errata-hunter` (1), `debugmcp` (18, after reconnect) |
+| Sidekick: STM32G564 | native MCP `kb_query` (G5 tag) | DS14920 Rev 1: Cortex-M33 + TrustZone + FPU, 280 MHz, up to 512 KB flash with ECC, 112 KB SRAM; DB5942 lists USB 2.0 FS |
+| Errata Hunter | native MCP `retrieve_errata_by_list_peripheral` (STM32G564RET3; USB*, LPUART1, RCC, CRS*, System) | ES0656 Rev 1: USB 2.18.1, LPUART 2.15.1, System 2.2.1–2.2.11; none for RCC/CRS |
+| eSW example 13242 | skill + CLI (`--examples-files/-readme/-materialize`) | README and sources read (STM32CubeG5 commit `55256c5`) |
+| CubeMX2 routing | routing skill → MX2 journey skill → mx2 skill → CLI `--resolve-board` | exact, compatible |
+| Doctor | skill + CLI `cube agentic-ai doctor … --vscode-profile Default` | **READY** (10 contexts, nothing blocked) |
+
+The custom Python MCP client from the first session is no longer needed.
+
+## Update B: DebugMCP
+
+- Extension `ozzafar.debugmcpextension` **2.4.4** is installed in the VS Code Default profile.
+  It was installed outside the agent sessions on 2026-11-29 23:02 (local time); the agent did not install it.
+- Publisher ID `ozzafar`, displayed as "Microsoft DevLabs"; source `github.com/microsoft/DebugMCP`
+  (Microsoft organization); **MIT** license (© Microsoft Corporation). [web, marketplace + GitHub]
+- Function: an MCP server driving the VS Code debugger, with 18 tools (start/stop/step/continue/pause,
+  breakpoints and logpoints, variables, `evaluate_expression`, output capture). Streamable HTTP on
+  `http://localhost:3001/mcp`, bound to `127.0.0.1` and `::1` only (verified: `Code.exe` listening on
+  both). The endpoint is **unauthenticated**; Host/Origin header checks and secret redaction are
+  documented. Activates on VS Code startup. It also installed a `debug-live` skill into
+  `~/.agents/skills/` and `~/.copilot/skills/`, outside this project.
+- Native call `get_debug_status` → `no-session` (read-only, no target access).
+- Without VS Code running, the `debugmcp` MCP server fails to connect (ECONNREFUSED).
+
+## Update C: Phase 2 documentation access
+
+- `cube cube-agentic-ai-st-docs download --doc-id UM3659` and `--doc-id RM0514` timed out (no data
+  for 30 s from st.com), four attempts for UM3659 and two for RM0514. With user approval, Sidekick was
+  used as the second-choice source: it returned RM0514 (CRS, HSI48), DS14920, DB2196 and AN6363 content,
+  but it does not index UM3659.

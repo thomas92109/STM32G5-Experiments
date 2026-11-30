@@ -1,135 +1,124 @@
 # NUCLEO-G564RE experimental firmware (STM32G5 reference project)
 
-Reference setup for STM32G5 firmware built with **STM32CubeMX2 + HAL2 + FreeRTOS +
+Reference implementation for STM32G5 firmware with **STM32CubeMX2 + HAL2 + FreeRTOS +
 USBX (USB FS CDC ACM)**, **CMake + Arm GCC**, **VS Code**, and **STM32Cube for
 Agentic AI** with Claude Code.
 
-> Status: **Phase 1–3 complete (environment only).** No application firmware has
-> been generated, and the board has not been programmed.
+> **Status: Phase 2 complete. CubeMX2 baseline configured, generated, built and
+> regeneration-tested.** No application code yet: USBX and the FreeRTOS scheduler are
+> configured and generated but not yet started from `main.c`. The board has not been programmed.
 
-- Development rules: [AGENTS.md](AGENTS.md) (mandatory)
+- Development rules (mandatory): [AGENTS.md](AGENTS.md)
 - Claude Code entry point: [CLAUDE.md](CLAUDE.md)
-- Validation evidence (commands and responses): [docs/environment-validation-2026-11-29.md](docs/environment-validation-2026-11-29.md)
-- Manual configuration log: [docs/MANUAL_STEPS.md](docs/MANUAL_STEPS.md)
+- Baseline configuration, clocks, priorities, memory, errata: [docs/baseline-configuration.md](docs/baseline-configuration.md)
+- Environment validation (Phase 1–3 and native integration): [docs/environment-validation-2026-11-29.md](docs/environment-validation-2026-11-29.md)
+- Manual configuration log and pending decisions: [docs/MANUAL_STEPS.md](docs/MANUAL_STEPS.md)
+
+## Repository layout
+
+| Path | Owner | Content |
+|---|---|---|
+| `nucleo_g564re.ioc2` | CubeMX2 | **Authoritative** hardware/middleware configuration (never edit by hand) |
+| `main.c`, `main.h` | user (`user_code`) | Application entry point (minimal) |
+| `CMakeLists.txt` | CubeMX2 + user stubs | Top-level build; add user sources in the stub sections |
+| `generated/`, `cmake/`, `CMakePresets.json` | CubeMX2 (`generated`) | HAL init, FreeRTOS/USBX configuration and glue, toolchain/flags |
+| `user_modifiable/` | CubeMX2 (`RTE`) | Startup, linker script, `system_stm32g5xx.c` |
+| `stm32g5xx_drivers/`, `stm32g5xx_dfp/`, `arch/`, `middleware/`, `utilities/`, `misc/` | vendor (`pack`) | HAL2/LL, device pack, CMSIS, FreeRTOS, USBX, syscalls (never edit) |
+| `app/` (planned) | user | Application modules |
+| `reference/NucleoG5_test.ioc2` | – | Earlier test project, reference only |
+| `.claude/`, `.cube-ai/`, `.mcp.json`, `.settings/`, `.vscode/` | ST tooling | Agentic AI deployment, tool locks, IDE integration |
+
+Ownership is recorded by CubeMX2 in `.settings/exported-files.json`.
 
 ## Target hardware
 
-| Item | Value | How it was established |
+| Item | Value | Source |
 |---|---|---|
-| Board | NUCLEO-G564RE | ST-LINK board name + user confirmation |
-| MCU | STM32G564RET3 (Device ID `0x44A`, Rev A, Cortex-M33, 512 KB NVM) | CubeProgrammer connect via cubeprog MCP |
-| Probe | On-board STLINK-V3, FW `V3J17M11`, SN `0048004C3335511233363834` | `list_stm32_devices` |
-| ST-LINK VCP | COM3 (LPUART1 on the MCU side, per ST mx2 skill) | Windows PnP + cubeprog listing |
+| Board | NUCLEO-G564RE (MB2067) | ST-LINK board name, user confirmation |
+| MCU | STM32G564RET3, device ID 0x44A Rev A, Cortex-M33 + FPU, 512 KB flash, 112 KB SRAM | cubeprog |
+| Debugger | On-board STLINK-V3EC, FW V3J17M11 | cubeprog `list_stm32_devices` |
+| ST-LINK VCP | COM3 on the PC; target pins **PA2/PA3** (`DBG_VCP_TX/RX`), drivable by USART2 or LPUART1 (not enabled) | MX2 board pack, ST examples |
+| Native USB FS | PA11 `USB_FS_N` / PA12 `USB_FS_P`, USB Type-C user connector (SNK, FS) | MX2 board pack, DB2196 |
+| User LED / button | LD1 green on PG3 (active high) / B1 on PC13 | MX2 mounted parts, ST example 13240 |
+
+Unverified (UM3659 not retrievable yet): VCP solder bridges, Type-C CC/VBUS termination, HSE fit.
+See [docs/baseline-configuration.md §7](docs/baseline-configuration.md#7-board-configuration-nucleo-g564re-mb2067).
+
+## Firmware configuration summary
+
+- SYSCLK **280 MHz** (HSI 64 MHz → PLL1 /32 ×280 /2); AHB 280 MHz, APB1/2/3 140 MHz.
+- USB kernel clock **HSI48** with **CRS** (USB SOF sync source); see the CRS limitation below.
+- FreeRTOS 11.3.1: preemptive, 1 kHz tick on SysTick, FPU enabled, HEAP_4 32 KiB, max syscall IRQ priority 5.
+- HAL time base: TIM6 (priority 15).
+- USB_DRD_FS device (IRQ priority 6) + USBX 6.5.1 in FreeRTOS mode, CDC ACM class, 10 KiB USBX pool.
+- GPIO: PG3 `USER_LED` output; PC13 `USER_BUTTON` input pull-down with EXTI both edges (priority 10).
+- No UART, no DMA, no HSE/LSE enabled.
 
 ## Environment inventory (Windows 11, 2026-11-29)
 
-### ST tools
-
-| Tool | Version | Location / invocation | Used for |
-|---|---|---|---|
-| STM32CubeCLI (`cube` wrapper) | 0.12.0 | VS Code extension `stm32cube-ide-core` 1.6.0 (on PATH); also `~/.local/stm32cube/bin/cube.exe` | Entry point to all bundles |
-| STM32CubeMX2 (headless bundle) | 1.2.0 (`stm32cubemx-application`) | `cube --with 1.2.0 mx ...` | **Authoritative** project config/generation |
-| STM32CubeMX2 (GUI installs) | 1.2.0 and 1.1.2 | `%LOCALAPPDATA%\STMicroelectronics\STM32CubeMX2_*` | Optional manual inspection |
-| STM32CubeProgrammer (bundle) | 2.24.0+st.1 | used by cubeprog MCP | Flash/inspect (via MCP only) |
-| STM32CubeProgrammer (CubeCLT) | 2.21.0 | `C:\ST\STM32CubeCLT_1.20.0` (first on PATH) | Not used by agents |
-| STM32CubeCLT | 1.20.0 (also 1.16.0, legacy dir) | `C:\ST\` | Legacy; not required |
-| ST-LINK GDB server (bundle) | 7.14.0+st.2 | `cube stlink-gdbserver` | Debug |
-| GNU Arm GCC (bundle) | 14.3.1+st.2 | selected by CubeMX2 (`cmake/GCC.14.3.1.cmake`) | Build |
-| GNU Arm GCC (CubeCLT, on PATH) | 13.3.1 (13.3.rel1.20250523) | `C:\ST\STM32CubeCLT_1.20.0\GNU-tools-for-STM32` | Not used by CubeMX2 1.2.0 projects |
-| ST Arm Clang | 19.1.6 | CubeCLT / bundle | Not used |
-| CMake (bundle) | **4.0.1** | `cube cmake` | Build (**required**, projects need ≥ 3.30) |
-| Ninja (bundle) | 1.13.1 | `cube ninja` | Build |
-| Pack manager | 0.6.2 | `cube pack` / `cube mx pack-manager` | Packs |
-
-> ⚠ `cmake` on PATH resolves to **Nordic NCS CMake 3.21** (`C:\ncs\toolchains\...`),
-> then CubeCLT CMake 3.28. Both are too old for CubeMX2 1.2.0 projects. Always use `cube cmake`.
-
-### Software packs (`%LOCALAPPDATA%\stm32cube\packs`)
-
-| Pack | Version | State |
+| Tool | Version | Notes |
 |---|---|---|
-| `stm32g5xx_dfp` | 2.0.0 | installed |
-| `stm32g5xx_hal_drivers` (HAL2) | 2.0.0 | installed |
-| `nucleo-g564re_hw-board` | 2.0.0 | installed |
-| `stm32cubemx2_templates_no_os_stm32g5` | 2.0.0 | installed |
-| `CMSIS` | 6.3.0 | installed |
-| `syscalls` | 2.0.2 | installed |
-| board part packs (`led`, `button`, `crystal`, `esd`, `st-link`, `mcp2562fd`) | various | installed |
-| **`freertos`** | **2.2.0** | **available, not installed** (compatible) |
-| **`usbx`** | **2.2.0** | **available, not installed** (compatible) |
-| `basic_stdio` | 2.1.0 | available, not installed |
+| STM32CubeCLI (`cube`) | 0.12.0 | from VS Code extension `stm32cube-ide-core` 1.6.0 |
+| STM32CubeMX2 (headless) | 1.2.0 | `cube --with 1.2.0 mx`; GUI 1.2.0/1.1.2 also installed |
+| STM32CubeProgrammer | 2.24.0+st.1 (bundle, used by cubeprog MCP) | CubeCLT 2.21.0 first on PATH (unused) |
+| GNU Arm GCC | **14.3.1+st.2** (bundle) | CubeCLT GCC 13.3.1 on PATH is not used |
+| CMake / Ninja | **4.0.1+st.3 / 1.13.1+st.1** (bundles, via `cube cmake`) | PATH `cmake` = Nordic NCS 3.21 (too old, never use) |
+| Packs | DFP 2.0.0, HAL2 drivers 2.0.0, board 2.0.0, CMSIS 6.3.0, syscalls 2.0.2, **FreeRTOS 2.2.0**, **USBX 2.2.0** | FreeRTOS/USBX installed in Phase 2 with approval |
+| STM32Cube for Agentic AI | installer 1.1.1, 9 contexts (beta) | `doctor`: READY |
+| VS Code | 1.148.0 | STM32CubeIDE for VS Code 3.12.0 |
+| DebugMCP (`ozzafar.debugmcpextension`) | 2.4.4, MIT, Microsoft (DevLabs) | installed outside the agent sessions on 2026-11-29; serves loopback `localhost:3001`; MCP tools load natively |
+| Claude Code | 2.1.318 CLI / 2.1.332 VS Code extension | |
+| Python / Git / Node | 3.13.2 / 2.42.0 / 22.14.0 | |
 
-### Other tools
+## Build and regeneration
 
-| Tool | Version |
-|---|---|
-| VS Code | 1.148.0 |
-| STM32CubeIDE for VS Code (`stmicroelectronics.stm32-vscode-extension`) | 3.12.0 (+ `stm32cube-ide-*` 1.6.x, build-cmake 1.48.0) |
-| Cortex-Debug | 1.12.1 |
-| Claude Code (CLI / VS Code extension) | 2.1.318 / 2.1.332 |
-| Python | 3.13.2 (`C:\Python313`) |
-| Git | 2.42.0.windows.2 |
-| Node.js | 22.14.0 (system); 24.22.1 bundled for cube |
-
-### STM32Cube for Agentic AI (project-scoped)
-
-Installer `cube-agentic-ai-installer` 1.1.1 (latest online, beta). Contexts deployed into this folder:
-
-| Context bundle | Version | Mechanism | Status |
-|---|---|---|---|
-| installer (housekeeping, doctor) | 1.1.1 | skills + `cube agentic-ai` CLI | OK |
-| cube-wrapper (STM32CubeCLI) | 1.0.3 | skill + CLI | OK |
-| mx2-skill (STM32CubeMX2) | 1.1.1 | skills + rule + CLI (`cube cube-agentic-ai-mx2-skill`, `cube --with 1.2.0 mx`) | OK (tested) |
-| esw (embedded software, HAL2/LL, examples) | 1.1.2 | skills + CLI (`cube cube-agentic-ai-esw`) | OK (tested) |
-| st-docs (official ST documentation) | 1.1.0 | skills + CLI (`cube cube-agentic-ai-st-docs`) | OK (tested) |
-| build | 1.1.1 | skills + CLI (`cube cmake`) | Installed; needs a generated project to test |
-| programmer | 1.0.0 | **MCP (stdio)** `cubeprog` + skills | OK (tested) |
-| sidekick-kb | 1.0.0 | **MCP (HTTP, remote ST)** + skill | Endpoint reachable |
-| errata-hunter | 1.0.0 | **MCP (HTTP, remote ST)** + skill | Endpoint reachable |
-| debug-dap | 1.1.1 | **MCP (HTTP, local `debugmcp`)** + skills | **Blocked**: needs VS Code extension `ozzafar.debugmcpextension` |
-
-## Reproducing this environment
-
-Prerequisites: VS Code with **STM32CubeIDE for VS Code** (provides `cube`), Git, Python ≥ 3.10, Claude Code.
+All commands from the workspace root, PowerShell.
 
 ```powershell
-# 1. Confirm the cube CLI and the agentic-ai installer
-cube --version
-cube agentic-ai --version
-cube agentic-ai list-supported-targets
+# Configure + build (ST bundles only: CMake 4.0.1, Ninja 1.13.1, GCC 14.3.1)
+cube cube-agentic-ai-build --check-project "C:/Projects/stm32/nucleo_g5_claude"   # expect READY
+cube cmake -S . --preset debug_GCC_NUCLEO-G564RE
+cube cmake --build build/debug_GCC_NUCLEO-G564RE
+# Output: build/debug_GCC_NUCLEO-G564RE/nucleo_g564re.elf (+ .map)
 
-# 2. Preview, then run, the official setup for Claude Code + VS Code (this folder only)
-cube agentic-ai setup --project-folder "C:\Projects\stm32\nucleo_g5_claude" --agentic-system claude-code --ide vscode --python venv --dry-run
-cube --with 1.1.1 agentic-ai setup --project-folder "C:\Projects\stm32\nucleo_g5_claude" --agentic-system claude-code --ide vscode --python venv
+# Validate the CubeMX2 configuration (read-only)
+cube --with 1.2.0 mx ide-project status -p "C:/Projects/stm32/nucleo_g5_claude/nucleo_g564re.ioc2"
+cube --with 1.2.0 mx clock get-clock-status -p "C:/Projects/stm32/nucleo_g5_claude/nucleo_g564re.ioc2"
+cube --with 1.2.0 mx composer list-project-fixes -p "C:/Projects/stm32/nucleo_g5_claude/nucleo_g564re.ioc2"
 
-# 3. Diagnose (official installation diagnostic)
-cube agentic-ai doctor "C:\Projects\stm32\nucleo_g5_claude" --vscode-profile Default
-
-# 4. Optional, for DAP debug only (third-party extension; requires approval)
-code --install-extension ozzafar.debugmcpextension
-cube agentic-ai doctor "C:\Projects\stm32\nucleo_g5_claude" --vscode-profile Default
-
-# 5. Restart Claude Code in this folder and approve the project MCP servers in .mcp.json
+# Regenerate after a configuration change (exact options required by ST's generate skill)
+cube cube-agentic-ai-mx2-skill --check-generate -p "C:/Projects/stm32/nucleo_g5_claude/nucleo_g564re.ioc2"
+cube --with 1.2.0 mx ide-project generate -p "C:/Projects/stm32/nucleo_g5_claude/nucleo_g564re.ioc2" --format CMake --destination "C:/Projects/stm32/nucleo_g5_claude" --force --diff overwrite_with_backup --source include-packs-from-local --build-target ".debug_GCC+NUCLEO-G564RE"
+cube --with 1.2.0 mx project save -p "C:/Projects/stm32/nucleo_g5_claude/nucleo_g564re.ioc2"
+git status   # review every change; commit .ioc2 and generated output together
 ```
 
-Notes:
-- `setup` refuses an already-deployed folder (`SETUP_PROJECT_ALREADY_DEPLOYED`). On a clone of this repository use
-  `cube agentic-ai project-deploy-installed . --agentic-system claude-code --ide vscode` (or `project-deploy`) then `doctor . --fix`.
-- Licenses accepted by the setup (2026-11-29, with user approval): ST SLA0044 Rev 6, SLA0048 Rev 6 (+ third-party content), BSD-2-Clause, BSD-3-Clause, MIT.
-- `cube agentic-ai machine-discovery` writes `machine-catalog.json` into the current directory; it is git-ignored.
+Regeneration-safety result for the baseline (`632bc69`): an unchanged regeneration produced no Git
+difference, and a clean rebuild produced a bit-identical ELF.
 
-## Quick validation commands
+Results: 0 warnings / 0 errors. Flash 36.7 KiB (7.2 %), RAM 3.5 KiB (3.1 %). The RAM figure excludes
+the FreeRTOS heap and USBX pool, which the linker discards until `main.c` starts them.
+
+## Known limitations (details in docs/baseline-configuration.md §9)
+
+1. CubeMX2 1.2.0 does not generate `HAL_CRS_StartSync()` / `HAL_CRS_EnableAutoTrimming()`, so as
+   generated, HSI48 is not trimmed to the USB SOF.
+2. The generated `main.c` does not call `app_usbx_init()` or `vTaskStartScheduler()`.
+3. USB errata ES0656 §2.18.1: HAL2 contains a 10-iteration delay before reading the RX count/PMA
+   (`USB_DRD_RX_PMA_CNT`); whether it reaches 800 ns is unverified.
+4. Board manual UM3659 could not be downloaded; some board facts are unverified.
+
+## Reproducing the agent environment
 
 ```powershell
-cube cube-agentic-ai-st-docs search --rpn STM32G564RE
-cube cube-agentic-ai-esw --run-with-feedback -- cube cube-agentic-ai-esw --hal-lookup reference --target G5 --peripheral GPIO --layer hal --kind function --symbol HAL_GPIO_TogglePin
-cube cube-agentic-ai-esw --examples-query --series STM32G5 --search CDC --max-results 10
-cube cube-agentic-ai-mx2-skill --resolve-board "NUCLEO-G564RE"
-cube --with 1.2.0 mx pack-manager list-packs
+cube agentic-ai doctor "C:\Projects\stm32\nucleo_g5_claude" --vscode-profile Default   # expect READY
 ```
 
-Board access: use the `cubeprog` MCP tools (`list_stm32_devices`, `get_cli_version`) from Claude Code.
+On a fresh clone, `setup` refuses the already-deployed folder. Use
+`cube agentic-ai project-deploy-installed . --agentic-system claude-code --ide vscode` then
+`cube agentic-ai doctor . --fix`. Restart Claude Code in the folder and approve the project MCP
+servers (`cubeprog`, `stm32-sidekick-kb`, `stm32-errata-hunter`, `debugmcp`). VS Code must be
+running with DebugMCP active for `debugmcp` to connect.
 
-## Recommended next steps
-
-See the end of [docs/environment-validation-2026-11-29.md](docs/environment-validation-2026-11-29.md#recommended-next-steps).
+Licenses accepted with user approval: ST SLA0044 Rev 6, SLA0048 Rev 6, BSD-2/3-Clause, MIT
+(agentic AI bundles, 2026-11-29); FreeRTOS pack MIT and USBX pack license (Phase 2).

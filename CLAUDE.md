@@ -21,4 +21,6 @@ ST-installed artifacts that also apply (do not edit; manage via `cube agentic-ai
 
 - Shell is Windows PowerShell 7. ST connector skills give one `cube ...` command per call; follow their quoting rules.
 - Use `cube cmake` / `cube ninja`, never the bare `cmake` on PATH.
-- Program, read or inspect the board only through the `cubeprog` MCP tools.
+- Program, read or inspect the board only through the `cubeprog` MCP tools, and never connect to,
+  reset, halt, debug or program the target without explicit authorization in the current session
+  (AGENTS.md §5). Probe enumeration (`list_stm32_devices`) is allowed.

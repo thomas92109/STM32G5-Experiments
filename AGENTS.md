@@ -4,11 +4,15 @@ These rules apply to every human and AI agent working in this repository.
 They are **mandatory**. When a rule conflicts with a convenience, the rule wins;
 when a rule blocks progress, stop and explain instead of working around it.
 
-Target: **NUCLEO-G564RE** (STM32G564RET3, Cortex-M33, 512 KB flash),
-confirmed on 2026-11-29 by ST-LINK board name and device ID `0x44A`.
+Target: **NUCLEO-G564RE** (board MB2067, STM32G564RET3, Cortex-M33 + FPU,
+512 KB flash, 112 KB SRAM), confirmed by ST-LINK board name and device ID `0x44A` (Rev A).
 
-Planned stack: STM32CubeMX2 · HAL2 · FreeRTOS · USBX on FreeRTOS ·
-USB FS device CDC ACM (virtual COM port) · CMake + Arm GCC · VS Code.
+Stack: STM32CubeMX2 1.2.0 · HAL2 (`stm32g5xx_hal_drivers` 2.0.0) · FreeRTOS 11.3.1
+(pack 2.2.0) · USBX 6.5.1 (pack 2.2.0) on FreeRTOS · USB FS device CDC ACM ·
+CMake + Arm GCC 14.3.1 (ST bundles) · VS Code.
+
+Project: `nucleo_g564re.ioc2` at the workspace root; CMake/GCC output generated next to it.
+Configuration details: [docs/baseline-configuration.md](docs/baseline-configuration.md).
 
 ---
 
@@ -26,55 +30,62 @@ USB FS device CDC ACM (virtual COM port) · CMake + Arm GCC · VS Code.
      `mx shutdown`.
 4. **Never read, parse or edit an `.ioc2` file directly.** The only permitted
    access is the read-only-flag test defined by ST's
-   `cube-agentic-ai-mx2-ioc2-guard` rule.
+   `cube-agentic-ai-mx2-ioc2-guard` rule. This applies to `reference/*.ioc2` too.
 5. **Regenerate** firmware after any hardware or middleware configuration
    change, then build, then review `git diff` before committing.
-6. Generation goes to an explicit destination agreed with the user; record it in
-   `README.md`.
+6. Generate only with the command in [README.md](README.md#build-and-regeneration)
+   (CMake, `.debug_GCC+NUCLEO-G564RE`, destination = workspace root,
+   `--diff overwrite_with_backup`). CubeMX2 keeps replaced files as `*_bckp`
+   (git-ignored); do not delete them unless the user asks.
+7. After enabling or reconfiguring middleware, run
+   `cube --with 1.2.0 mx composer resolve-dependencies` and save.
 
 ## 2. Generated vs. user-owned code
 
 CubeMX2 records ownership of every exported file in
-`<project>/.settings/exported-files.json` (`fileGroup`):
+`.settings/exported-files.json` (`fileGroup`):
 
-| fileGroup      | Examples                                                 | Who edits it |
-|----------------|----------------------------------------------------------|--------------|
-| `generated`    | `generated/**`, `cmake/*.cmake`, `CMakePresets.json`     | CubeMX2 only. **Never edit by hand.** |
-| `pack`         | `stm32g5xx_drivers/**`, `stm32g5xx_dfp/**`, `arch/cmsis/**`, middleware packs | **Never edit** (vendor sources). |
-| `project_file` | top-level and per-folder `CMakeLists.txt`                | Only inside the documented stub sections (`# Add additional ... here`). |
-| `RTE`          | `user_modifiable/**` (startup, linker script, system file) | Edit only when required, and document why. |
-| `user_code`    | `main.c`, `main.h`                                       | User-owned, but keep changes minimal (call into app modules). |
+| fileGroup      | In this project                                                       | Who edits it |
+|----------------|-----------------------------------------------------------------------|--------------|
+| `generated`    | `generated/**`, `cmake/*.cmake`, `CMakePresets.json`                  | CubeMX2 only. **Never edit by hand.** |
+| `pack`         | `stm32g5xx_drivers/**`, `stm32g5xx_dfp/**`, `arch/**`, `middleware/**`, `utilities/**`, `misc/**` | **Never edit** (vendor sources). |
+| `project_file` | top-level and per-folder `CMakeLists.txt`                             | Top-level only, inside the documented stub sections (`# Add additional ... here`). |
+| `RTE`          | `user_modifiable/**` (startup, linker script, `system_stm32g5xx.c`, RTE headers) | Only when required, documented in `docs/MANUAL_STEPS.md`. |
+| `user_code`    | `main.c`, `main.h`                                                    | User-owned, kept minimal: call into `app/` modules. |
 
 Rules:
 
 - Do **not** manually modify CubeMX2-generated initialization files.
 - Do **not** modify HAL2, LL, CMSIS, FreeRTOS or USBX vendor sources to work
   around application problems. Fix the configuration or the application instead.
-- Put all custom application code in **separate user-owned source and header
-  files** (planned location: `app/` with `app/Inc` and `app/Src`), added to the
-  build through the `target_sources` / `target_include_directories` stubs in the
-  top-level `CMakeLists.txt`, or a user CMake file included from there.
-- Follow the CubeMX2-generated project structure and its documented
-  user-modifiable files and build integration mechanisms. Do not restructure it.
-- Before editing any file inside a generated project, check its `fileGroup` in
+- Put all custom application code in **separate user-owned files** under
+  `app/Inc` and `app/Src`, added through the `target_sources` /
+  `target_include_directories` stubs of the top-level `CMakeLists.txt`, or a
+  user CMake file included from there.
+- Use the documented user hooks instead of editing generated code, for example
+  the weak `pre_system_init_hook()` / `post_system_init_hook()` of
+  `generated/hal/mx_system.c`, implemented in a user file.
+- Before editing any file inside the project, check its `fileGroup` in
   `.settings/exported-files.json`.
+- Regeneration safety is verified: an unchanged regeneration produces no Git
+  difference and a bit-identical ELF. Any diff in `user_code`/`app/` files after
+  regeneration is a defect to investigate.
 
 ## 3. APIs and evidence
 
-- Use **HAL2** APIs (`stm32g5xx_hal_drivers` 2.x), not legacy HAL1 APIs.
-  LL from the same HAL2 driver pack is acceptable where HAL2 has no equivalent
-  or for a documented performance reason.
-- Before using an API, confirm it in **this order**: installed headers in the
-  generated project; then the ST eSW context (`cube cube-agentic-ai-esw
-  --hal-lookup ...`); then official ST documentation (`cube
-  cube-agentic-ai-st-docs ...`); then official STM32G5 examples (eSW examples
-  explorer / STM32CubeG5). **Do not invent API calls.**
-- Reference example for this project's target stack:
-  `example_usbx_device_cdc_acm_uart_freertos` (eSW id 13242, NUCLEO-G564RE,
-  `STMicroelectronics/STM32CubeG5/examples/middleware/usbx/device_cdc_acm_uart_freertos`).
+- Use **HAL2** APIs, not legacy HAL1 APIs. LL from the same HAL2 driver pack is
+  acceptable where HAL2 has no equivalent or for a documented performance reason.
+- Before using an API, confirm it in **this order**: installed headers in this
+  project; the ST eSW context (`cube cube-agentic-ai-esw --hal-lookup ...`);
+  official ST documentation (`cube cube-agentic-ai-st-docs ...`); official STM32G5
+  examples (eSW examples explorer / STM32CubeG5). **Do not invent API calls.**
+- Reference examples for this board (STM32CubeG5 commit `55256c5`):
+  - `example_usbx_device_cdc_acm_uart_freertos` (eSW id 13242) for USBX/FreeRTOS/CDC ACM,
+  - `example_template_start_from_nucleo` (eSW id 13240) for LED/button/console wiring.
 - When reporting facts, **state the source**: STM32 agent integration (name the
-  context), installed headers, or general web search / model knowledge. Label
-  unverified knowledge as such.
+  context and whether it was a native MCP call, a skill or a CLI call), installed
+  headers/sources, or general web search / model knowledge. Label unverified
+  knowledge as such.
 
 ## 4. When CubeMX2 cannot do it
 
@@ -86,46 +97,154 @@ If CubeMX2 cannot generate a required configuration:
 3. Record the approved manual step in `docs/MANUAL_STEPS.md` (what, why, where,
    how to reapply after regeneration).
 
-## 5. Build, flash and debug
+Known limitations: see [docs/baseline-configuration.md](docs/baseline-configuration.md#known-limitations-and-open-issues)
+(CRS synchronization is not started by generated code; USB errata 2.18.1 margin unverified).
 
-- Build with ST's bundled tools: `cube cmake` (4.0.1) and `cube ninja` (1.13.1),
-  or through the `cube-agentic-ai-build` context.
-  **Do not** use the `cmake` first on `PATH`: it is a Nordic NCS CMake 3.21, and
-  CubeMX2 projects require CMake ≥ 3.30.
-- Program and inspect the board only through the **cubeprog MCP server**
-  (`cube-agentic-ai-programmer` context), not by calling
-  `STM32_Programmer_CLI` directly.
-- Programming a new or changed image needs explicit user approval naming the
-  image path and its SHA-256.
-- Note: the cubeprog `read_stm32_memory` tool connects in **Normal mode with
-  software reset** even when `mode: HOTPLUG` is passed (observed with connector
-  1.0.0 / Programmer 2.24.0). Treat any target connection as resetting the MCU.
+## 5. Target access: explicit authorization required
+
+**Never connect to, reset, halt, debug, read, erase or program the target MCU
+without explicit user authorization in the current session.**
+
+- This covers every cubeprog MCP tool that opens a target connection
+  (`read_stm32_memory`, `program_stm32*`, `erase_stm32`, `read_option_bytes`,
+  `write_option_bytes`, `lock_chip`), every DebugMCP debug session
+  (`start_debugging`, `restart_debugging`, `pause_execution`, …) and any
+  `STM32_Programmer_CLI` / GDB server invocation.
+- Probe enumeration without a target connection (`list_stm32_devices`,
+  `get_cli_version`) is allowed.
+- Treat **any** target connection as a reset: cubeprog `read_stm32_memory`
+  connects in *Normal mode with software reset* even when `mode: HOTPLUG` is
+  passed (connector 1.0.0 / Programmer 2.24.0).
+- Programming a new or changed image additionally needs approval naming the image
+  path and its SHA-256.
+- Use the cubeprog MCP server for programming and inspection, never
+  `STM32_Programmer_CLI` directly. Only one owner of the ST-LINK at a time: no
+  flashing while a debug session is active.
 
 ## 6. Safety: never without explicit authorization
 
 - Do **not** alter option bytes, TrustZone/security settings, RDP/protection
   levels, or run `lock_chip` / `write_option_bytes` / `erase_stm32`.
+  (Errata ES0656 2.2.10: never clear `WWDG_SW`.)
 - Do **not** push to any remote repository.
 - Do **not** install software, packs or extensions, or accept licenses, without
   user approval.
 
-## 7. Version control
+## 7. Build
 
-- Local Git tracks every configuration change.
-- Commit the `.ioc2` and its regenerated output together, with a message that
-  states the configuration change.
-- **Regeneration-safety check:** after regenerating without configuration
-  changes, `git status` must show no changes to user-owned files. Any diff in
-  `user_code`/`app/` files after regeneration is a defect to investigate.
+- Build only with ST's bundles through `cube cmake` (4.0.1), which drives Ninja
+  1.13.1 and GCC 14.3.1, or through the `cube-agentic-ai-build` context. Never
+  use the `cmake` first on `PATH` (Nordic NCS CMake 3.21; CubeMX2 projects need
+  ≥ 3.30), nor `ninja`/`arm-none-eabi-*` directly.
+- Follow ST's build security policy: workspace trust before the first
+  configure; never weaken warnings, diagnostics or verification to pass a build.
+- The baseline builds with **0 warnings**. Keep it that way.
+
+## 8. Version control
+
+- Local Git tracks every configuration change; commit the `.ioc2` and its
+  regenerated output together, with a message stating the configuration change.
 - `.gitattributes` disables line-ending conversion so regenerated files compare
   byte-for-byte.
-- Never commit build outputs, virtual environments or secrets.
+- Never commit build outputs (`build/`), `*_bckp`, virtual environments or secrets.
 
-## 8. STM32Cube for Agentic AI integration
+## 9. Firmware architecture: DMA and asynchronous I/O (permanent)
+
+These requirements apply to this project and to every future peripheral experiment.
+
+### 9.1 General principles
+
+- Prefer hardware offloading, DMA and asynchronous peripheral operation wherever
+  supported and appropriate.
+- Avoid blocking HAL peripheral functions and busy-wait polling loops during
+  normal operation. Use interrupt-driven communication when DMA is unavailable or
+  gives no meaningful advantage.
+- Blocking operations during initialization are acceptable when necessary and
+  bounded by a timeout.
+- FreeRTOS blocking primitives (queues, semaphores, task notifications, task
+  delays) are encouraged; they let other tasks run. Do not add software polling
+  tasks.
+- Keep ISRs short, deterministic and non-blocking. Use hardware timers for precise
+  timing rather than software delays.
+
+### 9.2 DMA configuration
+
+- Configure DMA channels, request sources, priorities, interrupts and modes
+  through CubeMX2 wherever supported (per-peripheral `system/dma/...` parameters).
+- Consult the official STM32G5 HAL2 documentation and examples before
+  implementing a DMA operation.
+- Circular DMA for continuous acquisition; normal DMA for finite transfers;
+  evaluate linked-list DMA where it gives a real benefit.
+- Use correct buffer alignment and placement; verify that buffers are in
+  DMA-accessible memory; never modify or reuse a buffer while its transfer is active.
+- Handle DMA errors, timeouts, aborts and recovery. Avoid unnecessary copies.
+
+### 9.3 UART (future)
+
+- Circular RX DMA with Receive-to-Idle or the programmable receiver timeout.
+- TX through DMA with queued or otherwise asynchronous transmission.
+- Enable hardware FIFOs where appropriate; handle framing errors, overruns and recovery.
+- Never use blocking UART transmission for debug logging.
+- The ST-LINK VCP is wired to **PA2/PA3** (board labels `DBG_VCP_TX/RX`); both
+  USART2 (AF7) and LPUART1 can drive these pins. Do not enable a UART until a
+  phase asks for one.
+
+### 9.4 ADC (future)
+
+- Hardware-timer-triggered acquisition for deterministic sampling; DMA to memory;
+  circular DMA for continuous sampling; process on half/complete events or an
+  equivalent double buffer.
+- No per-conversion polling and no per-sample CPU interrupt at high rates.
+- Processing must not silently fall behind acquisition: detect and report buffer
+  overruns and missed samples.
+
+### 9.5 USBX CDC ACM and debug logging
+
+Verified USB architecture (installed HAL2 2.0.0 sources):
+
+- USB_DRD_FS has **no DMA**: `USB_DRD_GetDmaStatus()` always returns
+  `USB_CORE_CONFIG_DISABLED`, and no GPDMA request exists for USB. Packet data is
+  copied by the CPU between SRAM and the dedicated USB packet memory (PMA) in the
+  USB ISR (`USB_DRD_ReadPMA()` / `USB_DRD_WritePMA()`), at most 64 bytes per FS packet.
+- Do not assume or configure GPDMA for USB.
+
+Rules:
+
+- Use only the official USBX and HAL2 transfer mechanisms.
+- Application logging is asynchronous: producers write into a **bounded** FreeRTOS
+  queue or stream/message buffer; a **dedicated USB TX task** drains it, because
+  `ux_device_class_cdc_acm_write()` blocks the calling task (non-control transfer
+  timeout is currently **50 000 ms**, `UX_NON_CONTROL_TRANSFER_TIMEOUT`).
+- A stalled, disconnected or slow host must never block unrelated tasks. Define
+  bounded buffering, a transfer timeout and a message-drop policy (count drops).
+- Never format (`printf`) or transmit over USB inside an ISR.
+
+### 9.6 FreeRTOS interrupt priorities
+
+- Verify every NVIC priority against `configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY`
+  (= 5). An ISR that calls a FreeRTOS `...FromISR` API, directly or through
+  middleware (USBX), must have priority **≥ 5** (numerically).
+- Keep high-priority time-critical ISRs (0–4) free of FreeRTOS calls.
+- Document every interrupt priority and its purpose in
+  [docs/baseline-configuration.md](docs/baseline-configuration.md#interrupt-priorities).
+
+### 9.7 Resource accounting for every new peripheral
+
+Document: transfer mechanism (DMA / interrupt / polling); DMA channel and request
+allocation; buffer sizes and SRAM use; interrupt priorities; completion
+notification; error handling and recovery; any remaining blocking operation and
+why it is needed. Do not enable unnecessary peripherals or reserve DMA channels
+for hypothetical future experiments.
+
+## 10. STM32Cube for Agentic AI integration
 
 - For any STM32 / STM32Cube request, invoke the `cube-agentic-ai-routing` skill
-  before planning, and use the services it selects.
+  before planning, and use the services it selects (including its user journey).
 - Files under `.claude/skills/cube-agentic-ai-*`, `.claude/rules/cube-agentic-ai-*`,
-  `.cube-ai/`, `.mcp.json` and `.settings/bundles*.store.json` are deployed by
-  ST's installer. Do not hand-edit them; manage them with
+  `.cube-ai/`, `.mcp.json` and `.settings/bundles*.store.json` are deployed or
+  maintained by ST's tooling. Do not hand-edit them; manage them with
   `cube agentic-ai project-add | project-remove | doctor`.
+- DebugMCP (`ozzafar.debugmcpextension` 2.4.4, MIT, Microsoft) exposes an
+  **unauthenticated** loopback HTTP endpoint (`localhost:3001`) with
+  `evaluate_expression` / `start_debugging`. Never change its `debugmcp.bindHost`
+  away from loopback. Its debug tools are target access (section 5).
