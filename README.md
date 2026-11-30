@@ -4,27 +4,31 @@ Reference implementation for STM32G5 firmware with **STM32CubeMX2 + HAL2 + FreeR
 USBX (USB FS CDC ACM)**, **CMake + Arm GCC**, **VS Code**, and **STM32Cube for
 Agentic AI** with Claude Code.
 
-> **Status: Phase 2 complete. CubeMX2 baseline configured, generated, built and
-> regeneration-tested.** No application code yet: USBX and the FreeRTOS scheduler are
-> configured and generated but not yet started from `main.c`. The board has not been programmed.
+> **Status: Phase 3 complete (not yet run on hardware).** USBX CDC ACM logging (dedicated TX task,
+> 100 ms timeout, DTR gating, latched fault policy), USB-independent heartbeat, CRS start-up,
+> debug and release builds, automated generated-code patching and regeneration test.
+> The board has not been programmed. Open items: [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md).
 
 - Development rules (mandatory): [AGENTS.md](AGENTS.md)
 - Claude Code entry point: [CLAUDE.md](CLAUDE.md)
 - Baseline configuration, clocks, priorities, memory, errata: [docs/baseline-configuration.md](docs/baseline-configuration.md)
 - Environment validation (Phase 1–3 and native integration): [docs/environment-validation-2026-11-29.md](docs/environment-validation-2026-11-29.md)
 - Manual configuration log and pending decisions: [docs/MANUAL_STEPS.md](docs/MANUAL_STEPS.md)
+- USB transmission design, verified call chain, acceptance tests: [docs/usb-transmission-architecture.md](docs/usb-transmission-architecture.md)
+- Known issues (production blockers marked P): [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md)
 
 ## Repository layout
 
 | Path | Owner | Content |
 |---|---|---|
 | `nucleo_g564re.ioc2` | CubeMX2 | **Authoritative** hardware/middleware configuration (never edit by hand) |
-| `main.c`, `main.h` | user (`user_code`) | Application entry point (minimal) |
-| `CMakeLists.txt` | CubeMX2 + user stubs | Top-level build; add user sources in the stub sections |
+| `main.c`, `main.h` | user (`user_code`) | `mx_system_init()` then `app_main()` |
+| `CMakeLists.txt` | CubeMX2 + user stubs | Top-level build; `app/` sources and `app/Inc` in the stub sections |
+| `app/Inc`, `app/Src` | user | `app_main`, `usb_log` (CDC ACM logging), `heartbeat`, `clock_recovery` (CRS) |
+| `tools/regenerate.ps1`, `tools/apply_generated_patches.py` | user | Regeneration workflow and approved generated-file patches |
 | `generated/`, `cmake/`, `CMakePresets.json` | CubeMX2 (`generated`) | HAL init, FreeRTOS/USBX configuration and glue, toolchain/flags |
 | `user_modifiable/` | CubeMX2 (`RTE`) | Startup, linker script, `system_stm32g5xx.c` |
 | `stm32g5xx_drivers/`, `stm32g5xx_dfp/`, `arch/`, `middleware/`, `utilities/`, `misc/` | vendor (`pack`) | HAL2/LL, device pack, CMSIS, FreeRTOS, USBX, syscalls (never edit) |
-| `app/` (planned) | user | Application modules |
 | `reference/NucleoG5_test.ioc2` | – | Earlier test project, reference only |
 | `.claude/`, `.cube-ai/`, `.mcp.json`, `.settings/`, `.vscode/` | ST tooling | Agentic AI deployment, tool locks, IDE integration |
 
@@ -47,12 +51,16 @@ See [docs/baseline-configuration.md §7](docs/baseline-configuration.md#7-board-
 ## Firmware configuration summary
 
 - SYSCLK **280 MHz** (HSI 64 MHz → PLL1 /32 ×280 /2); AHB 280 MHz, APB1/2/3 140 MHz.
-- USB kernel clock **HSI48** with **CRS** (USB SOF sync source); see the CRS limitation below.
-- FreeRTOS 11.3.1: preemptive, 1 kHz tick on SysTick, FPU enabled, HEAP_4 32 KiB, max syscall IRQ priority 5.
+- USB kernel clock **HSI48** trimmed by **CRS** against the USB SOF (started in `post_system_init_hook()`).
+- FreeRTOS 11.3.1: preemptive, 1 kHz tick on SysTick, FPU enabled, HEAP_4 32 KiB, static allocation on,
+  max syscall IRQ priority 5.
 - HAL time base: TIM6 (priority 15).
-- USB_DRD_FS device (IRQ priority 6) + USBX 6.5.1 in FreeRTOS mode, CDC ACM class, 10 KiB USBX pool.
+- USB_DRD_FS device (IRQ priority 6) + USBX 6.5.1 in FreeRTOS mode, CDC ACM class, 10 KiB USBX pool,
+  `ux_periodic_rate` = 1000 (matches the FreeRTOS tick).
 - GPIO: PG3 `USER_LED` output; PC13 `USER_BUTTON` input pull-down with EXTI both edges (priority 10).
 - No UART, no DMA, no HSE/LSE enabled.
+- Application: `usb_log` (32 × 128 B static queue, TX task priority 1, 100 ms write timeout, DTR gating,
+  latched fault on timeout, counters), `heartbeat` (priority 3, LED 1 Hz, diagnostics every 5 s).
 
 ## Environment inventory (Windows 11, 2026-11-29)
 
@@ -76,37 +84,44 @@ All commands from the workspace root, PowerShell.
 
 ```powershell
 # Configure + build (ST bundles only: CMake 4.0.1, Ninja 1.13.1, GCC 14.3.1)
-cube cube-agentic-ai-build --check-project "C:/Projects/stm32/nucleo_g5_claude"   # expect READY
+cube cube-agentic-ai-build --check-project "C:/Projects/stm32/nucleo_g5_claude" --preset debug_GCC_NUCLEO-G564RE   # expect READY
 cube cmake -S . --preset debug_GCC_NUCLEO-G564RE
 cube cmake --build build/debug_GCC_NUCLEO-G564RE
-# Output: build/debug_GCC_NUCLEO-G564RE/nucleo_g564re.elf (+ .map)
+cube cmake -S . --preset release_GCC_NUCLEO-G564RE
+cube cmake --build build/release_GCC_NUCLEO-G564RE
+# Output: build/<preset>/nucleo_g564re.elf (+ .map)
 
 # Validate the CubeMX2 configuration (read-only)
 cube --with 1.2.0 mx ide-project status -p "C:/Projects/stm32/nucleo_g5_claude/nucleo_g564re.ioc2"
 cube --with 1.2.0 mx clock get-clock-status -p "C:/Projects/stm32/nucleo_g5_claude/nucleo_g564re.ioc2"
 cube --with 1.2.0 mx composer list-project-fixes -p "C:/Projects/stm32/nucleo_g5_claude/nucleo_g564re.ioc2"
 
-# Regenerate after a configuration change (exact options required by ST's generate skill)
-cube cube-agentic-ai-mx2-skill --check-generate -p "C:/Projects/stm32/nucleo_g5_claude/nucleo_g564re.ioc2"
-cube --with 1.2.0 mx ide-project generate -p "C:/Projects/stm32/nucleo_g5_claude/nucleo_g564re.ioc2" --format CMake --destination "C:/Projects/stm32/nucleo_g5_claude" --force --diff overwrite_with_backup --source include-packs-from-local --build-target ".debug_GCC+NUCLEO-G564RE"
-cube --with 1.2.0 mx project save -p "C:/Projects/stm32/nucleo_g5_claude/nucleo_g564re.ioc2"
+# Regenerate after a configuration change: check-generate, generate debug+release, save,
+# apply approved generated-file patches (fails visibly on unexpected generated content)
+pwsh tools/regenerate.ps1
+python -I tools/apply_generated_patches.py --check   # verify patches only
 git status   # review every change; commit .ioc2 and generated output together
 ```
 
-Regeneration-safety result for the baseline (`632bc69`): an unchanged regeneration produced no Git
-difference, and a clean rebuild produced a bit-identical ELF.
+Regeneration test (2026-11-30, after `981784c`): regeneration with no configuration change and a
+regeneration after deleting the patched generated file (fresh generation, patch re-applied) both
+reproduced the committed sources; incremental rebuilds produced **bit-identical ELF files** for debug
+and release. The only nondeterministic content is the `timestamp` in `.settings/exported-files.json`
+when CubeMX2 rewrites a file.
 
-Results: 0 warnings / 0 errors. Flash 36.7 KiB (7.2 %), RAM 3.5 KiB (3.1 %). The RAM figure excludes
-the FreeRTOS heap and USBX pool, which the linker discards until `main.c` starts them.
+| Build | Warnings | Flash | RAM (static) |
+|---|---|---|---|
+| debug (`-O0`) | 0 | 61.4 KiB (12.0 %) | 55.9 KiB (49.9 %) |
+| release (`-Os`) | 0 | 32.7 KiB (6.4 %) | 55.8 KiB (49.9 %) |
 
-## Known limitations (details in docs/baseline-configuration.md §9)
+RAM includes the FreeRTOS heap (32 KiB), USBX pool (10 KiB), log queue (4 KiB) and the static task stacks;
+runtime heap use is reported by the heartbeat diagnostics.
 
-1. CubeMX2 1.2.0 does not generate `HAL_CRS_StartSync()` / `HAL_CRS_EnableAutoTrimming()`, so as
-   generated, HSI48 is not trimmed to the USB SOF.
-2. The generated `main.c` does not call `app_usbx_init()` or `vTaskStartScheduler()`.
-3. USB errata ES0656 §2.18.1: HAL2 contains a 10-iteration delay before reading the RX count/PMA
-   (`USB_DRD_RX_PMA_CNT`); whether it reaches 800 ns is unverified.
-4. Board manual UM3659 could not be downloaded; some board facts are unverified.
+## Known issues
+
+See [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md). Production blockers: USBX write disconnect race,
+no endpoint resynchronization after a write timeout (latched-fault workaround), USB errata 2.18.1
+delay margin. Board manual UM3659 not yet retrieved.
 
 ## Reproducing the agent environment
 

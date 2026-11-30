@@ -1,6 +1,8 @@
 # Baseline configuration: NUCLEO-G564RE · HAL2 · FreeRTOS · USBX CDC ACM
 
 Phase 2 baseline, 2026-11-29. Baseline commit: `632bc69`.
+**Phase 3 changes (2026-11-30, `981784c`) are summarized in [§13](#13-phase-3-changes-2026-11-30);
+where they differ, §13 supersedes §1–§12.**
 Project file: `nucleo_g564re.ioc2` (workspace root). Generated with STM32CubeMX2 1.2.0
 (headless CLI), target `.debug_GCC+NUCLEO-G564RE`, format CMake.
 
@@ -272,3 +274,35 @@ From `.settings/exported-files.json`:
 | Clean reconfigure + rebuild after regeneration | exit 0, 0 warnings; ELF SHA-256 identical before/after (`325970C63F0257A1A938D21B1A0D7907A671F8A67A8D3213414E286223062C2F`) |
 | Nondeterministic generated content | none observed (`exported-files.json` keeps its `timestamp` when no file changes) |
 | Manual patches required | none |
+
+## 13. Phase 3 changes (2026-11-30)
+
+| Area | Change | How |
+|---|---|---|
+| USBX | `core/basic/usb_core_system/more/ux_periodic_rate` 100 → **1000** (= `configTICK_RATE_HZ`; `UX_MS_TO_TICK()` was 10× too short) | CubeMX2 CLI; `_Static_assert` in `app/Src/usb_log.c` |
+| FreeRTOS | `core/basic/memory_management/static_memory_allocation` = **true** (`configSUPPORT_STATIC_ALLOCATION 1`; idle/timer memory provided by the kernel) | CubeMX2 CLI |
+| Build targets | `.debug_GCC+NUCLEO-G564RE` **and** `.release_GCC+NUCLEO-G564RE` (`-Os`); new preset `release_GCC_NUCLEO-G564RE`, `user_modifiable/_release_GCC_NUCLEO-G564RE/` | `ide-project generate --build-target` (repeatable) |
+| CRS | **Started**: `HAL_CRS_StartSync()` + `HAL_CRS_EnableAutoTrimming()` in `post_system_init_hook()` (`app/Src/clock_recovery.c`); resolves §3 / §9 item 1 | user hook |
+| main | `main()` → `app_main()`: usb_log + heartbeat tasks, `app_usbx_init()`, `vTaskStartScheduler()`; resolves §9 items 2–3 | `main.c` user code |
+| CDC ACM callbacks | forwarded to `app/` by the approved patch `usb-log-cdc-forward` | `tools/apply_generated_patches.py` |
+| Logging | see [usb-transmission-architecture.md](usb-transmission-architecture.md) | `app/Src/usb_log.c` |
+
+Application tasks (static): heartbeat priority 3 (384 words), usb_log TX priority 1 (512 words).
+USBX device app thread priority 10 (generated, 1024 words from the FreeRTOS heap).
+
+Memory (linker map, 512 KiB flash / 112 KiB RAM):
+
+| Build | Flash | RAM (static) |
+|---|---|---|
+| debug `-O0` | 62 856 B (12.0 %) | 57 224 B (49.9 %) |
+| release `-Os` | 33 488 B (6.4 %) | 57 184 B (49.9 %) |
+
+Main RAM items (debug map): `ucHeap` 32 768 B, `ux_system_memory_buffer` 10 240 B, log queue storage
+4 096 B, TX stack 2 048 B, heartbeat stack 1 536 B. Runtime heap use: heartbeat diagnostics
+(`heap=<free>/<min-ever-free>`).
+
+USB errata §2.18.1 update: compiled `USB_DRD_GET_EP_RX_CNT()` loop is 6 instructions/iteration in both
+builds → ≈ 80–100 cycles (≈ 0.3 µs) for the default 10 iterations; see [KNOWN_ISSUES.md #4](KNOWN_ISSUES.md).
+
+Regeneration test (Phase 3): unchanged regeneration → no diff; deleted patched file → regenerated
+pristine and re-patched identically; debug and release ELF bit-identical after rebuild.

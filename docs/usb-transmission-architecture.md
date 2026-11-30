@@ -1,0 +1,91 @@
+# USB CDC ACM transmission architecture
+
+Implementation: `app/Src/usb_log.c`, `app/Src/heartbeat.c`, `app/Src/app_main.c`,
+`app/Src/clock_recovery.c`. Installed stack: USBX 6.5.1 (pack 2.2.0, FreeRTOS port),
+HAL2 `stm32g5xx_hal_drivers` 2.0.0, FreeRTOS 11.3.1.
+
+## 1. Verified call chain (installed sources)
+
+```
+usb_log TX task
+ └ ux_device_class_cdc_acm_write()                 usbx_device_classes/src/ux_device_class_cdc_acm_write.c
+    ├ device state check (UX_DEVICE_CONFIGURED)
+    ├ _ux_device_mutex_on()  → xSemaphoreTakeRecursive(portMAX_DELAY)   ports/freertos
+    ├ memcpy caller data → endpoint buffer (≤ UX_SLAVE_REQUEST_DATA_MAX_LENGTH = 2048)
+    └ _ux_device_stack_transfer_request()          core/src/ux_device_stack_transfer_request.c
+       ├ UX_DISABLE/UX_RESTORE (PRIMASK) around a state check only
+       ├ while (endpoint HALTED) _ux_utility_delay_ms(100) → vTaskDelay      (known issue 3)
+       └ _ux_dcd_stm32_transfer_request()          interfaces/usbx_stm32_device_controllers
+          ├ HAL_PCD_SetEndpointTransmit()          arms the endpoint, copies ≤ 64 B to PMA, returns
+          └ _ux_utility_semaphore_get(sem, timeout) → xSemaphoreTake(sem, ticks)
+USB IRQ (priority 6)
+ └ HAL_PCD_IRQHandler → PCD_DRD_EP_ISR_Handler     continues multi-packet IN transfers in the ISR
+    └ HAL_PCD_DataInStageCallback()                 (USBX DCD) status = COMPLETED
+       └ _ux_utility_semaphore_put() → xSemaphoreGiveFromISR + portYIELD_FROM_ISR
+```
+
+Result: the write **suspends only the calling task** on a FreeRTOS semaphore; the CPU runs other
+tasks meanwhile. No polling loop in the transfer path. Critical sections are short and bounded
+(PRIMASK state check, `taskENTER_CRITICAL` around a counter). USB_DRD_FS has no DMA; the CPU copies
+≤ 64-byte packets to the PMA in the ISR (`USB_DRD_WritePMA`).
+
+## 2. Findings that shaped the design
+
+| Finding | Evidence | Consequence |
+|---|---|---|
+| Device bulk endpoints default to `UX_WAIT_FOREVER`; `UX_NON_CONTROL_TRANSFER_TIMEOUT` unused on device side | `ux_device_stack_interface_set.c:248`, `…alternate_setting_set.c:330` | timeout set with `UX_SLAVE_CLASS_CDC_ACM_IOCTL_SET_WRITE_TIMEOUT` **before every write** (USBX resets it on (re)configuration / SET_INTERFACE) |
+| `UX_PERIODIC_RATE` 100 vs FreeRTOS 1000 Hz; `UX_MS_TO_TICK()` → raw ticks | `ports/freertos/inc/ux_port.h:136`, `ux_api.h:168` | CubeMX2 `ux_periodic_rate` = 1000; `_Static_assert` in `usb_log.c` |
+| Caller buffer not referenced after return | data copied into the endpoint buffer (`…cdc_acm_write.c:218`) | message buffer reused immediately |
+| Timed-out IN transfer stays armed; stale semaphore tokens after completion/abort; semaphores persist across reconnection | `ux_dcd_stm32_transfer_request.c:116`, `ux_device_stack_transfer_abort.c`, `ux_device_stack_initialize.c:383`; upstream usbx#165 | **latched fault** after the first timeout (KNOWN_ISSUES #2) |
+| Deactivate (bus reset/disconnect, USB ISR) aborts pending transfers with `UX_TRANSFER_BUS_RESET` and wakes the waiter | `ux_device_class_cdc_acm_deactivate.c` | disconnect errors do not latch; instance cleared in the deactivate hook |
+| DTR available via public ioctl; `ParameterChange` callback also fires on `SET_CONTROL_LINE_STATE` | `ux_device_class_cdc_acm_ioctl.c:118`, `…control_request.c:118` | DTR gating via `IOCTL_GET_LINE_STATE`; no extra generated-file patch |
+| Activate/deactivate callbacks are generated non-weak stubs | `generated/middleware/mx_usbx_device_cdc_acm.c` | approved forwarding patch (`tools/apply_generated_patches.py`) |
+
+## 3. Design
+
+```
+app tasks ──usb_log_printf()/usb_log_write()──► static queue 32 × 128 B ──► usb_log TX task (prio 1)
+   (never wait for space or USB;                 (xQueueSend(..., 0),        └ ux_device_class_cdc_acm_write()
+    vsnprintf under a short mutex)                drop + count when full)       100 ms timeout, DTR gated
+USB ISR ── usbd_cdc_acm_(de)activate() ──patch──► usb_log_cdc_(de)activated(): instance pointer under lock
+heartbeat task (prio 3) ── LED 500 ms (xTaskDelayUntil), diagnostics every 5 s via usb_log
+```
+
+| Item | Value |
+|---|---|
+| Queue | 32 messages × 128 B (1 B length + 127 B text), static (`xQueueCreateStatic`), 4 KiB |
+| Submission | `xQueueSend(…, 0)` — never waits; full queue → `dropped_queue_full`; ISR context → `dropped_invalid` |
+| Formatting | `vsnprintf()` into a caller-local buffer under a static FreeRTOS mutex; truncation counted |
+| TX task | priority 1 (lowest application priority), static stack 512 words, blocks on `xQueueReceive(portMAX_DELAY)` |
+| Per message | critical section (USB IRQ masked): snapshot instance, `SET_WRITE_TIMEOUT` (100 ticks = 100 ms), `GET_LINE_STATE`; drop if inactive or DTR = 0 |
+| Write | `ux_device_class_cdc_acm_write()`; success → `sent`/`sent_bytes`; short → `partial`; `UX_SEMAPHORE_ERROR` → `timeouts` + **latched fault**; other errors → `tx_errors` |
+| Fault | no further USBX write until reset; messages dropped (`dropped_fault`) |
+| Heartbeat | priority 3, static stack 384 words; `max_late_ms`, `missed`; independent of USB |
+| CRS | `post_system_init_hook()`: `HAL_CRS_StartSync()` + `HAL_CRS_EnableAutoTrimming()` (USB SOF) |
+
+### Task and interrupt priorities
+
+| Context | Priority | Notes |
+|---|---|---|
+| USB_DRD_FS IRQ | NVIC 6 | USBX DCD; FreeRTOS FromISR calls (≥ 5) |
+| EXTI13 IRQ (button) | NVIC 10 | not used by the application yet |
+| TIM6 IRQ (HAL tick) | NVIC 15 | no FreeRTOS calls |
+| SysTick / PendSV | NVIC 15 | FreeRTOS kernel |
+| USBX device app thread | task 10 | generated; initializes the DCD, then suspends itself |
+| heartbeat | task 3 | |
+| FreeRTOS timer task | task 2 | |
+| usb_log TX | task 1 | |
+| idle | task 0 | |
+
+## 4. Hardware acceptance tests (to run after authorization to program the board)
+
+1. Enumeration: device appears as a CDC ACM COM port; diagnostics every 5 s once a terminal opens the
+   port (DTR = 1); none while closed (`nr` counter rises).
+2. Stall: open the port in a program that never reads (or suspend reading); verify the LED keeps
+   1 Hz, `hb miss=0`, `late` ≤ 1–2 ms, then the first write timeout latches `fault=1` and later lines
+   are dropped (`flt` rises; verify on a debugger or after reset).
+3. Disconnect/reconnect during logging (×100): no HardFault (KNOWN_ISSUES #1), `act`/`deact` counts,
+   `err` increments without latching.
+4. Queue overflow: burst logging from a test task; `drop q` increments, other tasks unaffected.
+5. CRS: verify CRS `SYNCOK` flags/trim value change after enumeration (debugger, CRS registers).
+6. Errata 2.18.1: DWT cycle count from CTR entry to `USB_DRD_ReadPMA()` in the release build.

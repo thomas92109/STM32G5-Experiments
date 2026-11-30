@@ -11,18 +11,20 @@ what was done, why, and how to reapply it.
 | 2026-11-29 | `machine-catalog.json` git-ignored | Machine-specific output of `machine-discovery` | Ignored |
 | 2026-11-29 | `git mv NucleoG5_test.ioc2 reference/` | Workspace root must hold only the active `.ioc2` (ST MX2 rule 11 / journey step 1) | Committed |
 | 2026-11-29 | `*_bckp` git-ignored | CubeMX2 `--diff overwrite_with_backup` keeps replaced files as `<file>_bckp` | Ignored |
+| 2026-11-30 | **Generated-file patch `usb-log-cdc-forward`** in `generated/middleware/mx_usbx_device_cdc_acm.c`: include `usb_log_cdc_hooks.h`; `usbd_cdc_acm_activate()` → `usb_log_cdc_activated()`; `usbd_cdc_acm_deactivate()` → `usb_log_cdc_deactivated()` | CubeMX2 1.2.0 generates these callbacks as non-weak stubs, the only place USBX hands over the CDC ACM instance; approved exception (AGENTS.md §2) | `pwsh tools/regenerate.ps1` (runs `tools/apply_generated_patches.py`; pinned SHA-256 pristine `6dd57a11…c70c`, patched `4af216f6…fb73`) |
+| 2026-11-30 | `CMakeLists.txt` user stubs: `app/Src/*.c`, `app/Inc` | Documented user build integration | Preserved by CubeMX2 (verified in regeneration test) |
+| 2026-11-30 | `main.c` (user_code): `#include "app_main.h"`, `app_main()` | Start USBX and FreeRTOS from user code | Preserved by CubeMX2 |
+| 2026-11-30 | `post_system_init_hook()` in `app/Src/clock_recovery.c` | Start CRS (CubeMX2 1.2.0 cannot) | User file, weak-hook override |
 
-No generated, vendor or RTE file has been edited by hand. All hardware and middleware settings were
-applied with the CubeMX2 CLI (see `docs/baseline-configuration.md` §2).
+All other hardware and middleware settings are applied with the CubeMX2 CLI
+(see `docs/baseline-configuration.md` §2). No vendor or RTE file has been edited.
 
 ## Pending decisions
 
 | Item | Status |
 |---|---|
-| CRS start (`HAL_CRS_StartSync` + `HAL_CRS_EnableAutoTrimming`) in a user implementation of the weak `post_system_init_hook()` | Proposed; awaiting approval (CubeMX2 1.2.0 limitation) |
-| `main.c` integration: `app_usbx_init()` + `vTaskStartScheduler()` | Next phase (application code) |
-| USB errata 2.18.1: `USB_DRD_RX_PMA_CNT=<N>` via the top-level `CMakeLists.txt` stub | Proposed; needs an on-target measurement (requires authorization to connect) |
-| FreeRTOS stack-overflow check / malloc-failed hook | Recommended with the first application tasks (needs user hook functions) |
-| CDC ACM transmission mode (blocking write in a dedicated TX task vs. enabling the callback transmission API) and USBX non-control timeout (50 s) | Decide in the logging phase |
-| UM3659 board manual (VCP solder bridges, Type-C CC/VBUS, HSE fit) | Retry `cube cube-agentic-ai-st-docs download --doc-id UM3659` |
+| USB errata 2.18.1: `USB_DRD_RX_PMA_CNT=<N>` via the top-level `CMakeLists.txt` stub | Proposed (≈ 30); needs an on-target DWT measurement (requires authorization to connect) |
+| Production fix for KNOWN_ISSUES #1 (disconnect race) and #2 (timeout resynchronization) | Report to ST (`stm32_mw_usbx`); evaluate full USBX device-stack restart |
+| FreeRTOS stack-overflow check / malloc-failed hook | Recommended before longer hardware tests (needs user hook functions) |
+| UM3659 board manual (VCP solder bridges, Type-C CC/VBUS, HSE fit) | Retry `cube cube-agentic-ai-st-docs download --doc-id UM3659` before the first USB test |
 | DebugMCP | Installed (2.4.4) outside the agent sessions; confirm it was intended |

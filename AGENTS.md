@@ -33,10 +33,12 @@ Configuration details: [docs/baseline-configuration.md](docs/baseline-configurat
    `cube-agentic-ai-mx2-ioc2-guard` rule. This applies to `reference/*.ioc2` too.
 5. **Regenerate** firmware after any hardware or middleware configuration
    change, then build, then review `git diff` before committing.
-6. Generate only with the command in [README.md](README.md#build-and-regeneration)
-   (CMake, `.debug_GCC+NUCLEO-G564RE`, destination = workspace root,
-   `--diff overwrite_with_backup`). CubeMX2 keeps replaced files as `*_bckp`
-   (git-ignored); do not delete them unless the user asks.
+6. Regenerate only with `pwsh tools/regenerate.ps1` (CMake, targets
+   `.debug_GCC+NUCLEO-G564RE` and `.release_GCC+NUCLEO-G564RE`, destination =
+   workspace root, `--diff overwrite_with_backup`, then the approved
+   post-generation patches). A failing patch step stops the workflow; never build
+   or commit after it. CubeMX2 keeps replaced files as `*_bckp` (git-ignored); do
+   not delete them unless the user asks.
 7. After enabling or reconfiguring middleware, run
    `cube --with 1.2.0 mx composer resolve-dependencies` and save.
 
@@ -55,9 +57,40 @@ CubeMX2 records ownership of every exported file in
 
 Rules:
 
-- Do **not** manually modify CubeMX2-generated initialization files.
+- Do **not** manually modify CubeMX2-generated initialization files (clock,
+  peripheral, interrupt, DMA and middleware configuration code).
 - Do **not** modify HAL2, LL, CMSIS, FreeRTOS or USBX vendor sources to work
   around application problems. Fix the configuration or the application instead.
+
+### Approved generated-code exceptions
+
+CubeMX2 remains the authoritative source for hardware configuration, peripheral
+initialization, clocks, interrupts, DMA and supported middleware settings. Minimal
+modifications of **generated application callbacks and integration stubs** are
+permitted only when CubeMX2 provides no official user-owned extension mechanism
+(weak function, user hook, CMake stub) and only under these conditions:
+
+- The patched callback only **forwards** the call to a user-owned function in
+  `app/`; all substantive logic stays in `app/`.
+- Never patch vendor HAL, CMSIS, FreeRTOS or USBX sources.
+- Every patch is applied by `tools/apply_generated_patches.py`: deterministic,
+  version-controlled and idempotent, with the SHA-256 of the pristine generated
+  file and of the patched result pinned. Unexpected generated content makes it
+  fail visibly (exit 2); then review the new file and re-baseline the patch
+  (`--show-hashes`) or remove it.
+- The patch step is part of `tools/regenerate.ps1`; regeneration + patch + build
+  must reproduce the committed firmware (verified: bit-identical ELF).
+- Each patch is documented in `docs/MANUAL_STEPS.md` with its reason; remove it
+  when a future CubeMX2 version provides an official extension mechanism.
+
+Approved patches:
+
+| Patch id | File | Change | Approved |
+|---|---|---|---|
+| `usb-log-cdc-forward` | `generated/middleware/mx_usbx_device_cdc_acm.c` | `#include "usb_log_cdc_hooks.h"`; `usbd_cdc_acm_activate()` → `usb_log_cdc_activated()`; `usbd_cdc_acm_deactivate()` → `usb_log_cdc_deactivated()` | 2026-11-30 |
+
+DTR changes need no further patch: the TX task reads them through the public
+`UX_SLAVE_CLASS_CDC_ACM_IOCTL_GET_LINE_STATE`.
 - Put all custom application code in **separate user-owned files** under
   `app/Inc` and `app/Src`, added through the `target_sources` /
   `target_include_directories` stubs of the top-level `CMakeLists.txt`, or a
@@ -166,6 +199,18 @@ These requirements apply to this project and to every future peripheral experime
   tasks.
 - Keep ISRs short, deterministic and non-blocking. Use hardware timers for precise
   timing rather than software delays.
+- **Blocking a FreeRTOS task using scheduler-aware synchronization primitives is
+  acceptable. Busy-waiting or blocking the execution of unrelated tasks is not. DMA
+  remains the preferred mechanism for hardware-supported data transfers.**
+  - *Blocking a task* (queue/semaphore/mutex/notification wait, `vTaskDelay`,
+    a middleware call that waits on such a primitive) suspends only that task;
+    the scheduler keeps the CPU available to every other ready task. Allowed when
+    the wait is bounded or the task is dedicated to it (e.g. the USB TX task).
+  - *Blocking the CPU* (busy-wait loops, `HAL_Delay()` after the scheduler has
+    started, long critical sections, interrupts masked for long, long ISRs)
+    stops unrelated tasks. Not allowed during normal operation; the only accepted
+    exceptions are bounded hardware-mandated delays inside vendor drivers and the
+    terminal start-up error path before the scheduler runs.
 
 ### 9.2 DMA configuration
 
@@ -208,16 +253,54 @@ Verified USB architecture (installed HAL2 2.0.0 sources):
   USB ISR (`USB_DRD_ReadPMA()` / `USB_DRD_WritePMA()`), at most 64 bytes per FS packet.
 - Do not assume or configure GPDMA for USB.
 
+Verified write path (USBX 6.5.1 FreeRTOS port): `ux_device_class_cdc_acm_write()`
+→ class mutex (`xSemaphoreTakeRecursive`) → `_ux_device_stack_transfer_request()`
+→ `_ux_dcd_stm32_transfer_request()` → `HAL_PCD_SetEndpointTransmit()` (arms the
+endpoint, returns) → `xSemaphoreTake(…, timeout)`; completion in the USB ISR via
+`HAL_PCD_DataInStageCallback()` → `xSemaphoreGiveFromISR()` + `portYIELD_FROM_ISR()`.
+The caller is suspended by the scheduler; no busy-wait, only short bounded critical
+sections. Details: [docs/usb-transmission-architecture.md](docs/usb-transmission-architecture.md).
+
+Pitfalls of the installed stack (must be handled by the logging design):
+
+- Device bulk endpoints default to `UX_WAIT_FOREVER`; `UX_NON_CONTROL_TRANSFER_TIMEOUT`
+  is not applied on the device side. Set the write timeout with
+  `UX_SLAVE_CLASS_CDC_ACM_IOCTL_SET_WRITE_TIMEOUT` (value in FreeRTOS ticks).
+- The FreeRTOS port's `UX_PERIODIC_RATE` must equal `configTICK_RATE_HZ`
+  (configured: USBX `ux_periodic_rate` = 1000; enforced by `_Static_assert` in
+  `app/Src/usb_log.c`).
+- After a write timeout the IN transfer stays armed and USBX later signals the
+  transfer semaphore with no waiter (completion or `IOCTL_ABORT_PIPE`); the
+  semaphores live for the whole stack lifetime, so neither abort nor reconnection
+  resynchronizes the endpoint (upstream eclipse-threadx/usbx#165, unfixed).
+  **Policy: a write timeout latches a USB-log fault until MCU reset** (temporary
+  workaround, [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md)).
+- A host-halted IN endpoint makes the writer loop on `vTaskDelay(100 ms)` with no
+  timeout; only the dedicated TX task may ever call the write API.
+- `ux_device_class_cdc_acm_write()` checks the device state before dereferencing
+  the endpoint; a disconnect ISR in between is a known race (KNOWN_ISSUES.md).
+- Formatting: newlib-nano `vsnprintf()` into a caller-local buffer, serialized by a
+  FreeRTOS mutex (`configUSE_NEWLIB_REENTRANT = 0`); `%f` is not linked.
+
 Rules:
 
-- Use only the official USBX and HAL2 transfer mechanisms.
-- Application logging is asynchronous: producers write into a **bounded** FreeRTOS
-  queue or stream/message buffer; a **dedicated USB TX task** drains it, because
-  `ux_device_class_cdc_acm_write()` blocks the calling task (non-control transfer
-  timeout is currently **50 000 ms**, `UX_NON_CONTROL_TRANSFER_TIMEOUT`).
-- A stalled, disconnected or slow host must never block unrelated tasks. Define
-  bounded buffering, a transfer timeout and a message-drop policy (count drops).
+- Use only the official USBX and HAL2 transfer mechanisms. Do not use the
+  callback-based CDC ACM transmission API in this project (keep
+  `UX_DEVICE_CLASS_CDC_ACM_TRANSMISSION_DISABLE`).
+- Application logging is asynchronous: producers submit into a **bounded** FreeRTOS
+  message queue **without waiting** (`xQueueSend(…, 0)`), using fixed-size
+  messages (no per-message dynamic allocation); a **dedicated, low-priority USB TX
+  task** blocks indefinitely on the empty queue and is the only caller of
+  `ux_device_class_cdc_acm_write()`.
+- Every USB transfer has a finite timeout (target **100 ms**). Handle partial
+  transfers, timeouts, disconnection and reconnection.
+- A stalled, disconnected or slow host must never block unrelated tasks. Drop
+  messages safely when the queue is full or USB is not ready, and maintain
+  dropped-message, transfer-error and timeout counters.
 - Never format (`printf`) or transmit over USB inside an ISR.
+- Hardware test requirement: deliberately stall USB communication (host stops
+  reading / port closed / cable removed) and verify that the heartbeat and other
+  application tasks keep their intended rates.
 
 ### 9.6 FreeRTOS interrupt priorities
 

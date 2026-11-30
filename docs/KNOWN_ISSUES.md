@@ -1,0 +1,123 @@
+# Known issues
+
+Status as of 2026-11-30 (commit after `981784c`). Severity: **P** = must be resolved before
+production use of this implementation; **E** = acceptable for this controlled Nucleo experiment;
+**I** = informational.
+
+| # | Issue | Severity | Status |
+|---|---|---|---|
+| 1 | USBX CDC ACM write: disconnect race inside `ux_device_class_cdc_acm_write()` | **P** | open, mitigated partially |
+| 2 | USBX/STM32 DCD cannot resynchronize an IN endpoint after a write timeout | **P** | workaround: latched fault |
+| 3 | Host-halted IN endpoint: USBX waits without timeout | E | open (TX task only) |
+| 4 | USB errata ES0656 §2.18.1: HAL2 RX-count delay likely shorter than 800 ns | **P** | needs hardware measurement |
+| 5 | Board manual UM3659 not retrieved: VCP solder bridges, Type-C CC/VBUS, HSE fit unverified | E | open |
+| 6 | Thread safety of newlib-nano `vsnprintf()` not verifiable from sources | I | mitigated by mutex |
+| 7 | `.settings/exported-files.json` timestamp changes when CubeMX2 rewrites a file | I | accepted |
+| 8 | DebugMCP endpoint is unauthenticated (loopback only) | I | accepted, see AGENTS.md §10 |
+
+---
+
+## 1. Disconnect race in `ux_device_class_cdc_acm_write()` (P)
+
+**Where:** `middleware/usbx/common/usbx_device_classes/src/ux_device_class_cdc_acm_write.c`
+(USBX 6.5.1, vendor code, not modified).
+
+**Mechanism:** the function checks `device->ux_slave_device_state == UX_DEVICE_CONFIGURED`
+(line 103), then reads `cdc_acm->ux_slave_class_cdc_acm_interface->ux_slave_interface_first_endpoint`
+(lines 117–120) and dereferences it. A bus reset or disconnect is handled in the **USB ISR**
+(`HAL_PCD_ResetCallback` / `HAL_PCD_DisconnectCallback` → `_ux_device_stack_disconnect()` →
+`_ux_device_stack_interface_delete()`), which sets `ux_slave_interface_first_endpoint = UX_NULL`.
+If that ISR runs in the few instructions between the state check and the endpoint read, the
+TX task dereferences a NULL endpoint → HardFault.
+
+**Mitigation in app code:** the TX task snapshots the instance and performs the non-blocking
+ioctls (`SET_WRITE_TIMEOUT`, `GET_LINE_STATE`) inside `taskENTER_CRITICAL()`, which masks the USB
+interrupt (priority 6 ≥ syscall ceiling 5); the deactivate hook clears the instance under the
+same lock. The write itself cannot run in a critical section (it blocks), so the window inside
+USBX remains.
+
+**Exposure:** only during USB disconnect/bus reset while a log message is being written; window
+of a few tens of CPU cycles per write.
+
+**Resolution before production:** one of (a) a USBX/ST DCD fix that re-validates the endpoint
+under `UX_DISABLE`, reported upstream to `STMicroelectronics/stm32_mw_usbx`; (b) a write path that
+does not dereference class state after a disconnect (e.g. vendor fix or a different class API);
+(c) masking the USB interrupt across the non-blocking prologue, which requires vendor support.
+**Hardware test:** repeated cable unplug/replug and host port close/open during heavy logging.
+
+## 2. No resynchronization after a write timeout (P, latched-fault workaround)
+
+**Mechanism:** `_ux_dcd_stm32_transfer_request()` returns on `UX_SEMAPHORE_ERROR` (timeout) without
+aborting the hardware transfer (`ux_dcd_stm32_transfer_request.c:116`). The IN endpoint stays armed
+with the transfer `PENDING`. A later completion (`HAL_PCD_DataInStageCallback`) or
+`IOCTL_ABORT_PIPE` (`_ux_device_stack_transfer_abort`) gives the binary transfer semaphore
+**unconditionally**, with no waiter. The semaphore is created once in `ux_device_stack_initialize()`
+and only deleted in `ux_device_stack_uninitialize()`, so the stale token survives deactivation and
+reactivation; every later write would return immediately while its own transfer is still pending,
+and overwrite the endpoint buffer that the ISR is still transmitting from.
+Upstream: eclipse-threadx/usbx#165 ("STM32 Controller does not abort receive request after
+timeout", device side, same root cause), closed 2025-03-26 **without fix** (STM32 DCD moved to
+`STMicroelectronics/stm32_mw_usbx`).
+
+**Workaround (approved):** the first write timeout latches `usb_log_stats_t.fault`; no further
+USBX write is issued until MCU reset. Messages are dropped and counted (`dropped_fault`). The
+heartbeat and other tasks are unaffected. Disconnect/bus-reset errors (`UX_TRANSFER_BUS_RESET`,
+`UX_TRANSFER_NOT_READY`, `UX_CONFIGURATION_HANDLE_UNKNOWN`) do not latch: USBX aborts those
+transfers while the TX task is waiting, which consumes the semaphore.
+
+**Resolution before production:** a fixed STM32 DCD (abort on timeout, waiter-aware semaphore
+put), or a verified full USBX device-stack restart (`app_usbx_device_deinit()` +
+`ux_device_stack_uninitialize()` + re-initialization, which recreates the semaphores) — to be
+designed and tested on hardware.
+
+## 3. Host-halted IN endpoint (E)
+
+`_ux_device_stack_transfer_request()` loops `while (endpoint_state == UX_ENDPOINT_HALTED)
+_ux_utility_delay_ms(100)` without a timeout. Scheduler-friendly (`vTaskDelay`), but the TX task
+stays there until the host clears the halt or the device is reset/disconnected (the endpoint state
+is cleared on interface deletion; the following transfer then times out and latches issue 2).
+Only the dedicated TX task can be affected.
+
+## 4. USB errata ES0656 §2.18.1 (P)
+
+The CTR interrupt may fire before the last USB SRAM access of an OUT transfer completes; software
+must wait 800 ns (224 cycles at 280 MHz) before reading the buffer. HAL2 2.0.0 inserts
+`USB_DRD_RX_PMA_CNT` (default 10) volatile loop iterations in `USB_DRD_GET_EP_RX_CNT()` /
+`…DBUF0_CNT()` / `…DBUF1_CNT()` (`stm32g5xx_usb_drd_core.c:1714/1734/1754`).
+Compiled loop (this project): 6 instructions per iteration in both builds (debug: `ldr subs str
+ldr cmp bne`; release `-Os`: `str ldr cbnz ldr subs b.n`), ≈ 8–10 cycles → **≈ 80–100 cycles
+≈ 0.3 µs** for 10 iterations. Interrupt entry and HAL dispatch before the read add an estimated
+50–150 cycles: the 800 ns margin is **not demonstrated**. OUT transfers are only used for host →
+device data (not yet used by the application).
+
+**Proposed regeneration-safe fix (not applied):** `USB_DRD_RX_PMA_CNT=<N>` in the
+`target_compile_definitions` user stub of the top-level `CMakeLists.txt` (the HAL header uses
+`#ifndef`). N ≈ 30 gives ≥ 240 loop cycles alone; confirm with a DWT cycle-count measurement on
+hardware (requires authorization to connect).
+
+## 5. Board documentation (E)
+
+UM3659 (NUCLEO-G564RE user manual) could not be downloaded (st.com timeouts) and is not indexed
+by Sidekick. Unverified: VCP solder bridges (PA2/PA3 labels are verified from the board pack),
+USB Type-C CC termination and VBUS for the user connector, HSE (24 MHz per DB2196) fit.
+Check before the first USB hardware test.
+
+## 6. newlib-nano `vsnprintf()` reentrancy (I)
+
+`configUSE_NEWLIB_REENTRANT = 0`: all tasks share `_impure_ptr`. Symbol analysis of the bundle's
+`libc_nano.a` shows `vsnprintf` → `_svfprintf_r` (which references `_malloc_r/_realloc_r`, used by
+newlib only for growable string buffers, and `_printf_float` weakly). Library sources are not
+installed, so this is not fully verifiable; `usb_log_printf()` therefore serializes
+`vsnprintf()` with a FreeRTOS mutex. `%f` is not available (float printf not linked). Do not call
+other stdio functions from multiple tasks without similar care.
+
+## 7. `exported-files.json` timestamp (I)
+
+When CubeMX2 rewrites any file (for example the deleted-and-regenerated patched file in the
+regeneration test), it updates `"timestamp"` in `.settings/exported-files.json`. No other
+nondeterministic content was observed; an unchanged regeneration produces no diff.
+
+## 8. DebugMCP (I)
+
+Unauthenticated loopback HTTP endpoint with `evaluate_expression` / `start_debugging`; keep
+`debugmcp.bindHost` on loopback. Its tools count as target access (AGENTS.md §5).
