@@ -1,0 +1,11 @@
+# Store files byte-for-byte (no CRLF/LF conversion) so that CubeMX2
+# regeneration can be compared exactly with `git diff`.
+* -text
+
+# Binary artifacts
+*.elf binary
+*.bin binary
+*.hex binary
+*.png binary
+*.jpg binary
+*.pdf binary
