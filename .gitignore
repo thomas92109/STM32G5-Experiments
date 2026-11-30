@@ -1,0 +1,23 @@
+# Build outputs
+build/
+out/
+*.elf
+*.bin
+*.hex
+*.map
+*.list
+
+# Python environments created by tooling
+.venv/
+venv/
+__pycache__/
+
+# Machine-specific outputs from `cube agentic-ai machine-discovery`
+machine-catalog.json
+
+# Personal Claude Code settings
+.claude/settings.local.json
+
+# OS / editor noise
+Thumbs.db
+.DS_Store
