@@ -57,6 +57,11 @@ bool usb_log_printf(const char *format, ...) __attribute__((format(printf, 1, 2)
 /** Copy the current counters. */
 void usb_log_get_stats(usb_log_stats_t *p_stats);
 
+/** Bytes obtained by newlib malloc from _sbrk (high-water mark; newlib-nano never returns
+  * memory). Used by vsnprintf() float formatting (_dtoa_r). Task context, scheduler running;
+  * returns 0 otherwise. Serialized with formatting by the same mutex. */
+size_t usb_log_newlib_heap_used(void);
+
 #ifdef __cplusplus
 }
 #endif

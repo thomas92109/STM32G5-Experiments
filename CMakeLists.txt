@@ -39,6 +39,7 @@ target_compile_options(${CMAKE_PROJECT_NAME} PUBLIC
 
 target_link_options(${CMAKE_PROJECT_NAME} PUBLIC
   # Add additional linker flags here
+  "SHELL:-u _printf_float" # newlib-nano: link float support for printf/vsnprintf (%f, %e, %g)
 )
 
 target_link_directories(${CMAKE_PROJECT_NAME} PUBLIC

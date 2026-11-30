@@ -28,12 +28,14 @@ static void heartbeat_log_diagnostics(void)
   usb_log_get_stats(&log);
   heartbeat_get_stats(&hb);
 
-  (void)usb_log_printf("hb t=%lums n=%lu miss=%lu late=%lums heap=%u/%u\r\n",
+  /* rtos = FreeRTOS heap free/min-ever-free; libc = newlib heap used (linker HEAP_SIZE). */
+  (void)usb_log_printf("hb t=%lums n=%lu miss=%lu late=%lums rtos=%u/%u libc=%u\r\n",
                        (unsigned long)(xTaskGetTickCount() * portTICK_PERIOD_MS),
                        (unsigned long)hb.ticks, (unsigned long)hb.missed,
                        (unsigned long)hb.max_late_ms,
                        (unsigned int)xPortGetFreeHeapSize(),
-                       (unsigned int)xPortGetMinimumEverFreeHeapSize());
+                       (unsigned int)xPortGetMinimumEverFreeHeapSize(),
+                       (unsigned int)usb_log_newlib_heap_used());
 
   (void)usb_log_printf("log sub=%lu sent=%lu part=%lu to=%lu err=%lu last=0x%lx fault=%u\r\n",
                        (unsigned long)log.submitted, (unsigned long)log.sent,

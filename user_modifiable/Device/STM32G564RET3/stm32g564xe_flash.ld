@@ -18,7 +18,7 @@
 /* Entry Point */
 ENTRY(Reset_Handler)
 
-HEAP_SIZE = 0x200;
+HEAP_SIZE = 0x1000; /* newlib heap for _dtoa_r (printf %f); see docs/KNOWN_ISSUES.md #6 */
 STACK_SIZE = 0x400;
 
 

@@ -21,6 +21,7 @@
 #include "usb_log.h"
 #include "usb_log_cdc_hooks.h"
 
+#include <malloc.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -254,7 +255,8 @@ bool usb_log_printf(const char *format, ...)
   }
 
   /* newlib-nano vsnprintf() formats into the caller's local buffer but uses the
-     shared reentrancy structure (configUSE_NEWLIB_REENTRANT = 0): serialize it. */
+     shared reentrancy structure (configUSE_NEWLIB_REENTRANT = 0) and, for %f/%e/%g
+     (-u _printf_float), newlib malloc via _dtoa_r (heap: linker HEAP_SIZE): serialize it. */
   (void)xSemaphoreTake(s_fmt_mutex, portMAX_DELAY);
   va_start(args, format);
   length = vsnprintf(msg.text, sizeof(msg.text), format, args);
@@ -284,6 +286,23 @@ void usb_log_get_stats(usb_log_stats_t *p_stats)
     *p_stats = s_stats;
     usb_log_unlock(saved);
   }
+}
+
+size_t usb_log_newlib_heap_used(void)
+{
+  struct mallinfo info;
+
+  if ((s_fmt_mutex == NULL) || (xPortIsInsideInterrupt() != pdFALSE)
+      || (xTaskGetSchedulerState() != taskSCHEDULER_RUNNING))
+  {
+    return 0U;
+  }
+
+  (void)xSemaphoreTake(s_fmt_mutex, portMAX_DELAY);
+  info = mallinfo();
+  (void)xSemaphoreGive(s_fmt_mutex);
+
+  return (size_t)info.arena;
 }
 
 /* Hooks forwarded from generated/middleware/mx_usbx_device_cdc_acm.c --------*/
