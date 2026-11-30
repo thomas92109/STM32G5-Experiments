@@ -4,6 +4,10 @@ Reference implementation for STM32G5 firmware with **STM32CubeMX2 + HAL2 + FreeR
 USBX (USB FS CDC ACM)**, **CMake + Arm GCC**, **VS Code**, and **STM32Cube for
 Agentic AI** with Claude Code.
 
+> **Release v0.1.0 — hardware validation pending.** Unresolved: USBX write-timeout recovery, USB
+> disconnect race, USB errata ES0656 §2.18.1 ([RELEASE_NOTES.md](RELEASE_NOTES.md)). Third-party
+> licenses and restrictions: [NOTICE.md](NOTICE.md).
+>
 > **Status: Phase 3 complete (not yet run on hardware).** USBX CDC ACM logging (dedicated TX task,
 > 100 ms timeout, DTR gating, latched fault policy), USB-independent heartbeat, CRS start-up,
 > debug and release builds, automated generated-code patching and regeneration test.
