@@ -1,0 +1,301 @@
+{
+  "resolved": [
+    {
+      "name": "cube-agentic-ai-build",
+      "version": "1.1.1",
+      "platform": "all",
+      "selected_by": [
+        {
+          "name": "cube-agentic-ai-build",
+          "version": "1.1.1"
+        }
+      ]
+    },
+    {
+      "name": "cube-agentic-ai-cube-wrapper",
+      "version": "1.0.3",
+      "platform": "all",
+      "selected_by": [
+        {
+          "name": "cube-agentic-ai-cube-wrapper",
+          "version": "1.0.3"
+        }
+      ]
+    },
+    {
+      "name": "cube-agentic-ai-debug-dap",
+      "version": "1.1.1",
+      "platform": "all",
+      "selected_by": [
+        {
+          "name": "cube-agentic-ai-debug-dap",
+          "version": "1.1.1"
+        }
+      ]
+    },
+    {
+      "name": "cube-agentic-ai-errata-hunter",
+      "version": "1.0.0",
+      "platform": "all",
+      "selected_by": [
+        {
+          "name": "cube-agentic-ai-errata-hunter",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "name": "cube-agentic-ai-esw",
+      "version": "1.1.2",
+      "platform": "aarch64-darwin",
+      "selected_by": [
+        {
+          "name": "cube-agentic-ai-esw",
+          "version": "1.1.2"
+        }
+      ]
+    },
+    {
+      "name": "cube-agentic-ai-esw",
+      "version": "1.1.2",
+      "platform": "x86_64-darwin",
+      "selected_by": [
+        {
+          "name": "cube-agentic-ai-esw",
+          "version": "1.1.2"
+        }
+      ]
+    },
+    {
+      "name": "cube-agentic-ai-esw",
+      "version": "1.1.2",
+      "platform": "x86_64-linux",
+      "selected_by": [
+        {
+          "name": "cube-agentic-ai-esw",
+          "version": "1.1.2"
+        }
+      ]
+    },
+    {
+      "name": "cube-agentic-ai-esw",
+      "version": "1.1.2",
+      "platform": "x86_64-windows",
+      "selected_by": [
+        {
+          "name": "cube-agentic-ai-esw",
+          "version": "1.1.2"
+        }
+      ]
+    },
+    {
+      "name": "cube-agentic-ai-mx2-skill",
+      "version": "1.1.1",
+      "platform": "all",
+      "selected_by": [
+        {
+          "name": "cube-agentic-ai-mx2-skill",
+          "version": "1.1.1"
+        }
+      ]
+    },
+    {
+      "name": "cube-agentic-ai-programmer",
+      "version": "1.0.0",
+      "platform": "aarch64-darwin",
+      "selected_by": [
+        {
+          "name": "cube-agentic-ai-programmer",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "name": "cube-agentic-ai-programmer",
+      "version": "1.0.0",
+      "platform": "x86_64-darwin",
+      "selected_by": [
+        {
+          "name": "cube-agentic-ai-programmer",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "name": "cube-agentic-ai-programmer",
+      "version": "1.0.0",
+      "platform": "x86_64-linux",
+      "selected_by": [
+        {
+          "name": "cube-agentic-ai-programmer",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "name": "cube-agentic-ai-programmer",
+      "version": "1.0.0",
+      "platform": "x86_64-windows",
+      "selected_by": [
+        {
+          "name": "cube-agentic-ai-programmer",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "name": "cube-agentic-ai-sidekick-kb",
+      "version": "1.0.0",
+      "platform": "all",
+      "selected_by": [
+        {
+          "name": "cube-agentic-ai-sidekick-kb",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "name": "cube-agentic-ai-st-docs",
+      "version": "1.1.0",
+      "platform": "all",
+      "selected_by": [
+        {
+          "name": "cube-agentic-ai-st-docs",
+          "version": "1.1.0"
+        }
+      ]
+    },
+    {
+      "name": "node",
+      "version": "22.23.1+st.1",
+      "platform": "aarch64-darwin",
+      "selected_by": [
+        {
+          "name": "node",
+          "version": "^22.17.1"
+        }
+      ]
+    },
+    {
+      "name": "node",
+      "version": "22.23.1+st.1",
+      "platform": "x86_64-darwin",
+      "selected_by": [
+        {
+          "name": "node",
+          "version": "^22.17.1"
+        }
+      ]
+    },
+    {
+      "name": "node",
+      "version": "22.23.1+st.1",
+      "platform": "x86_64-linux",
+      "selected_by": [
+        {
+          "name": "node",
+          "version": "^22.17.1"
+        }
+      ]
+    },
+    {
+      "name": "node",
+      "version": "22.23.1+st.1",
+      "platform": "x86_64-windows",
+      "selected_by": [
+        {
+          "name": "node",
+          "version": "^22.17.1"
+        }
+      ]
+    },
+    {
+      "name": "node",
+      "version": "24.22.1+st.1",
+      "platform": "aarch64-darwin",
+      "selected_by": [
+        {
+          "name": "node",
+          "version": "^24.19.0"
+        }
+      ]
+    },
+    {
+      "name": "node",
+      "version": "24.22.1+st.1",
+      "platform": "x86_64-darwin",
+      "selected_by": [
+        {
+          "name": "node",
+          "version": "^24.19.0"
+        }
+      ]
+    },
+    {
+      "name": "node",
+      "version": "24.22.1+st.1",
+      "platform": "x86_64-linux",
+      "selected_by": [
+        {
+          "name": "node",
+          "version": "^24.19.0"
+        }
+      ]
+    },
+    {
+      "name": "node",
+      "version": "24.22.1+st.1",
+      "platform": "x86_64-windows",
+      "selected_by": [
+        {
+          "name": "node",
+          "version": "^24.19.0"
+        }
+      ]
+    },
+    {
+      "name": "programmer",
+      "version": "2.24.0+st.1",
+      "platform": "aarch64-darwin",
+      "selected_by": [
+        {
+          "name": "programmer",
+          "version": ">=2.23.0"
+        }
+      ]
+    },
+    {
+      "name": "programmer",
+      "version": "2.24.0+st.1",
+      "platform": "x86_64-darwin",
+      "selected_by": [
+        {
+          "name": "programmer",
+          "version": ">=2.23.0"
+        }
+      ]
+    },
+    {
+      "name": "programmer",
+      "version": "2.24.0+st.1",
+      "platform": "x86_64-linux",
+      "selected_by": [
+        {
+          "name": "programmer",
+          "version": ">=2.23.0"
+        }
+      ]
+    },
+    {
+      "name": "programmer",
+      "version": "2.24.0+st.1",
+      "platform": "x86_64-windows",
+      "selected_by": [
+        {
+          "name": "programmer",
+          "version": ">=2.23.0"
+        }
+      ]
+    }
+  ]
+}
