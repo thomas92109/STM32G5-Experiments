@@ -11,7 +11,7 @@ production use of this implementation; **E** = acceptable for this controlled Nu
 | 3 | Host-halted IN endpoint: USBX waits without timeout | E | open (TX task only) |
 | 4 | USB errata ES0656 §2.18.1: HAL2 RX-count delay likely shorter than 800 ns | **P** | needs hardware measurement |
 | 5 | Board manual UM3659 not retrieved: VCP solder bridges, Type-C CC/VBUS, HSE fit unverified | E | open |
-| 6 | Thread safety of newlib-nano `vsnprintf()` not verifiable from sources | I | mitigated by mutex |
+| 6 | newlib-nano `vsnprintf()`: thread safety not verifiable from sources; float formatting uses the newlib heap | E | mitigated: mutex, 4 KiB heap, content check |
 | 7 | `.settings/exported-files.json` timestamp changes when CubeMX2 rewrites a file | I | accepted |
 | 8 | DebugMCP endpoint is unauthenticated (loopback only) | I | accepted, see AGENTS.md §10 |
 
@@ -102,14 +102,28 @@ by Sidekick. Unverified: VCP solder bridges (PA2/PA3 labels are verified from th
 USB Type-C CC termination and VBUS for the user connector, HSE (24 MHz per DB2196) fit.
 Check before the first USB hardware test.
 
-## 6. newlib-nano `vsnprintf()` reentrancy (I)
+## 6. newlib-nano `vsnprintf()` reentrancy and float formatting heap (E)
 
 `configUSE_NEWLIB_REENTRANT = 0`: all tasks share `_impure_ptr`. Symbol analysis of the bundle's
-`libc_nano.a` shows `vsnprintf` → `_svfprintf_r` (which references `_malloc_r/_realloc_r`, used by
-newlib only for growable string buffers, and `_printf_float` weakly). Library sources are not
-installed, so this is not fully verifiable; `usb_log_printf()` therefore serializes
-`vsnprintf()` with a FreeRTOS mutex. `%f` is not available (float printf not linked). Do not call
-other stdio functions from multiple tasks without similar care.
+`libc_nano.a` shows `vsnprintf` → `_svfprintf_r` (references `_malloc_r/_realloc_r`, used by newlib
+for growable string buffers) and, since 2026-11-30, `_printf_float` (linked with
+`-u _printf_float`) → `_dtoa_r`, which references `malloc` and `__assert_func`. Library sources are
+not installed, so this is not fully verifiable.
+
+Mitigations:
+- `usb_log_printf()` serializes `vsnprintf()` with a FreeRTOS mutex; `usb_log_newlib_heap_used()`
+  calls `mallinfo()` under the same mutex. No other code uses newlib `malloc` or stdio (AGENTS.md §9.5).
+- newlib heap = linker `HEAP_SIZE` (generated `_sbrk()` stops at `__stack − STACK_SIZE`, directly
+  after `.heap`), raised from 512 B to **4 KiB**. Big-number buffers for extreme values (`1e300`,
+  denormals) are estimated at several hundred bytes to ~2–3 KiB and are cached by newlib (never
+  returned to `_sbrk`). If the heap is exhausted, newlib's `dtoa` asserts → `abort()` → endless
+  loop in the calling task (CPU-blocking at that task's priority).
+- The heartbeat reports `libc=<bytes>` (`mallinfo().arena`, high-water mark).
+- `tools/apply_generated_patches.py` fails (exit 2) if `HEAP_SIZE = 0x1000;` disappears from the
+  linker script (CubeMX2 overwrites hand-edited RTE files when their generated content changes).
+
+**Hardware test:** log `%f`/`%e`/`%g` of `1e300`, `-1e-300`, `5e-324`, `NAN`, `INFINITY`, `0.1`;
+verify output and that `libc` stays well below 4096.
 
 ## 7. `exported-files.json` timestamp (I)
 

@@ -280,7 +280,12 @@ Pitfalls of the installed stack (must be handled by the logging design):
 - `ux_device_class_cdc_acm_write()` checks the device state before dereferencing
   the endpoint; a disconnect ISR in between is a known race (KNOWN_ISSUES.md).
 - Formatting: newlib-nano `vsnprintf()` into a caller-local buffer, serialized by a
-  FreeRTOS mutex (`configUSE_NEWLIB_REENTRANT = 0`); `%f` is not linked.
+  FreeRTOS mutex (`configUSE_NEWLIB_REENTRANT = 0`). Float conversions (`%f %e %g`)
+  are linked (`-u _printf_float`) and allocate from the **newlib heap** through
+  `_dtoa_r` (linker `HEAP_SIZE` = 4 KiB; exhaustion asserts inside newlib).
+- Use newlib `malloc` and stdio formatting **only through `usb_log`** (or under the
+  same mutex); the newlib allocator and reentrancy state are shared and unlocked.
+  Application allocations use FreeRTOS (static objects or heap_4), never `malloc`.
 
 Rules:
 

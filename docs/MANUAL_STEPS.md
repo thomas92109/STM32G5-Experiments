@@ -15,6 +15,8 @@ what was done, why, and how to reapply it.
 | 2026-11-30 | `CMakeLists.txt` user stubs: `app/Src/*.c`, `app/Inc` | Documented user build integration | Preserved by CubeMX2 (verified in regeneration test) |
 | 2026-11-30 | `main.c` (user_code): `#include "app_main.h"`, `app_main()` | Start USBX and FreeRTOS from user code | Preserved by CubeMX2 |
 | 2026-11-30 | `post_system_init_hook()` in `app/Src/clock_recovery.c` | Start CRS (CubeMX2 1.2.0 cannot) | User file, weak-hook override |
+| 2026-11-30 | `CMakeLists.txt` user stub `target_link_options`: `"SHELL:-u _printf_float"` | Link newlib-nano float formatting (`%f %e %g`); no CubeMX2 setting exists | Preserved by CubeMX2 (verified); checked by `tools/apply_generated_patches.py` (`printf-float-link`) |
+| 2026-11-30 | **RTE edit** `user_modifiable/Device/STM32G564RET3/stm32g564xe_flash.ld`: `HEAP_SIZE` 0x200 → **0x1000** | newlib heap for `_dtoa_r` (float formatting); no CubeMX2 setting exists | Preserved by CubeMX2 while its generated content is unchanged (verified); checked by `tools/apply_generated_patches.py` (`newlib-heap-size`); if lost, restore from `*_bckp` / Git |
 
 All other hardware and middleware settings are applied with the CubeMX2 CLI
 (see `docs/baseline-configuration.md` §2). No vendor or RTE file has been edited.

@@ -51,7 +51,8 @@ bool usb_log_init(void);
 bool usb_log_write(const char *text, size_t length);
 
 /** Format with vsnprintf() and submit (task context, scheduler running). Never waits for
-  * queue space or USB; may wait briefly for the format mutex. %f is not supported (newlib-nano). */
+  * queue space or USB; may wait briefly for the format mutex. %f/%e/%g are supported
+  * (-u _printf_float) and use the newlib heap (linker HEAP_SIZE, docs/KNOWN_ISSUES.md #6). */
 bool usb_log_printf(const char *format, ...) __attribute__((format(printf, 1, 2)));
 
 /** Copy the current counters. */

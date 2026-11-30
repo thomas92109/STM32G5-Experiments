@@ -111,11 +111,12 @@ when CubeMX2 rewrites a file.
 
 | Build | Warnings | Flash | RAM (static) |
 |---|---|---|---|
-| debug (`-O0`) | 0 | 61.4 KiB (12.0 %) | 55.9 KiB (49.9 %) |
-| release (`-Os`) | 0 | 32.7 KiB (6.4 %) | 55.8 KiB (49.9 %) |
+| debug (`-O0`) | 0 | 74.2 KiB (14.5 %) | 59.8 KiB (53.4 %) |
+| release (`-Os`) | 0 | 45.3 KiB (8.9 %) | 59.8 KiB (53.3 %) |
 
-RAM includes the FreeRTOS heap (32 KiB), USBX pool (10 KiB), log queue (4 KiB) and the static task stacks;
-runtime heap use is reported by the heartbeat diagnostics.
+RAM includes the FreeRTOS heap (32 KiB), USBX pool (10 KiB), log queue (4 KiB), newlib heap (4 KiB, for
+printf float formatting) and the static task stacks; runtime heap use (`rtos=`, `libc=`) is reported by
+the heartbeat diagnostics. Float formatting (`%f %e %g`) is linked with `-u _printf_float`.
 
 ## Known issues
 

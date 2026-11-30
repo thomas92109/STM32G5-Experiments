@@ -56,6 +56,31 @@ PATCHES = [
 ]
 
 
+# Hand edits in CubeMX2 "RTE" / "project_file" files. CubeMX2 keeps a hand-edited file only
+# while its generated content is unchanged; otherwise it overwrites it (keeping <file>_bckp).
+# These checks make such a silent loss visible (exit 2). Documented in docs/MANUAL_STEPS.md.
+REQUIRED_CONTENT = [
+    {
+        "id": "newlib-heap-size",
+        "file": "user_modifiable/Device/STM32G564RET3/stm32g564xe_flash.ld",
+        "text": "HEAP_SIZE = 0x1000;",
+        "reason": "newlib heap for printf float formatting (_dtoa_r), docs/KNOWN_ISSUES.md #6",
+    },
+    {
+        "id": "printf-float-link",
+        "file": "CMakeLists.txt",
+        "text": '"SHELL:-u _printf_float"',
+        "reason": "links newlib-nano float formatting (user stub)",
+    },
+    {
+        "id": "app-sources",
+        "file": "CMakeLists.txt",
+        "text": "app/Src/usb_log.c",
+        "reason": "application sources in the target_sources user stub",
+    },
+]
+
+
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -123,6 +148,17 @@ def main(argv) -> int:
             continue
         path.write_bytes(patched)
         print(f"PATCH {patch['id']}: applied to {patch['file']}")
+
+    if not show:
+        for req in REQUIRED_CONTENT:
+            path = ROOT / req["file"]
+            if path.is_file() and req["text"] in path.read_text(encoding="utf-8"):
+                print(f"OK    {req['id']}: present in {req['file']}")
+            else:
+                print(f"FAIL  {req['id']}: '{req['text']}' missing in {req['file']}")
+                print(f"      ({req['reason']}). CubeMX2 probably regenerated the file; restore the")
+                print("      edit from the *_bckp copy or Git history, then re-run.")
+                failures += 1
 
     if failures:
         return 2

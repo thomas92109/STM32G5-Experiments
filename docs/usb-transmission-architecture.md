@@ -55,7 +55,7 @@ heartbeat task (prio 3) ── LED 500 ms (xTaskDelayUntil), diagnostics every 5
 |---|---|
 | Queue | 32 messages × 128 B (1 B length + 127 B text), static (`xQueueCreateStatic`), 4 KiB |
 | Submission | `xQueueSend(…, 0)` — never waits; full queue → `dropped_queue_full`; ISR context → `dropped_invalid` |
-| Formatting | `vsnprintf()` into a caller-local buffer under a static FreeRTOS mutex; truncation counted |
+| Formatting | `vsnprintf()` into a caller-local buffer under a static FreeRTOS mutex; truncation counted; `%f %e %g` supported (`-u _printf_float`, newlib heap 4 KiB, KNOWN_ISSUES #6) |
 | TX task | priority 1 (lowest application priority), static stack 512 words, blocks on `xQueueReceive(portMAX_DELAY)` |
 | Per message | critical section (USB IRQ masked): snapshot instance, `SET_WRITE_TIMEOUT` (100 ticks = 100 ms), `GET_LINE_STATE`; drop if inactive or DTR = 0 |
 | Write | `ux_device_class_cdc_acm_write()`; success → `sent`/`sent_bytes`; short → `partial`; `UX_SEMAPHORE_ERROR` → `timeouts` + **latched fault**; other errors → `tx_errors` |
@@ -89,3 +89,5 @@ heartbeat task (prio 3) ── LED 500 ms (xTaskDelayUntil), diagnostics every 5
 4. Queue overflow: burst logging from a test task; `drop q` increments, other tasks unaffected.
 5. CRS: verify CRS `SYNCOK` flags/trim value change after enumeration (debugger, CRS registers).
 6. Errata 2.18.1: DWT cycle count from CTR entry to `USB_DRD_ReadPMA()` in the release build.
+7. Float formatting: log `%f`/`%e`/`%g` of `1e300`, `-1e-300`, `5e-324`, `NAN`, `INFINITY`, `0.1`
+   from two tasks concurrently; verify output and that the heartbeat's `libc=` stays well below 4096.
