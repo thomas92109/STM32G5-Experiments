@@ -88,7 +88,7 @@ PRIORITY THAN THIS! (higher priorities are lower numeric values). */
 #define configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY  5U
 
 /* Memory allocation related definitions. */
-#define configSUPPORT_STATIC_ALLOCATION               0U
+#define configSUPPORT_STATIC_ALLOCATION               1U
 #define configSUPPORT_DYNAMIC_ALLOCATION              1U
 #define configTOTAL_HEAP_SIZE                         (size_t)32768U
 #define configAPPLICATION_ALLOCATED_HEAP              0U

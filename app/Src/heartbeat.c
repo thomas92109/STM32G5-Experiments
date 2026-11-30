@@ -1,0 +1,98 @@
+/**
+  * @file    heartbeat.c
+  * @brief   USB-independent heartbeat: toggles USER_LED every HEARTBEAT_PERIOD_MS with
+  *          xTaskDelayUntil() and submits a diagnostic line every HEARTBEAT_DIAG_EVERY
+  *          periods. Logging never blocks this task (usb_log submissions do not wait).
+  *          Hardware stall test: the LED rate and max_late_ms must stay unchanged while
+  *          USB is stalled, disconnected or in the latched fault state.
+  */
+#include "heartbeat.h"
+
+#include "FreeRTOS.h"
+#include "task.h"
+
+#include "mx_gpio_default.h"
+#include "usb_log.h"
+
+static StaticTask_t s_hb_tcb;
+static StackType_t  s_hb_stack[HEARTBEAT_TASK_STACK];
+
+/* Non-static so it can be watched with a debugger during hardware tests. */
+heartbeat_stats_t g_heartbeat_stats;
+
+static void heartbeat_log_diagnostics(void)
+{
+  usb_log_stats_t log;
+  heartbeat_stats_t hb;
+
+  usb_log_get_stats(&log);
+  heartbeat_get_stats(&hb);
+
+  (void)usb_log_printf("hb t=%lums n=%lu miss=%lu late=%lums heap=%u/%u\r\n",
+                       (unsigned long)(xTaskGetTickCount() * portTICK_PERIOD_MS),
+                       (unsigned long)hb.ticks, (unsigned long)hb.missed,
+                       (unsigned long)hb.max_late_ms,
+                       (unsigned int)xPortGetFreeHeapSize(),
+                       (unsigned int)xPortGetMinimumEverFreeHeapSize());
+
+  (void)usb_log_printf("log sub=%lu sent=%lu part=%lu to=%lu err=%lu last=0x%lx fault=%u\r\n",
+                       (unsigned long)log.submitted, (unsigned long)log.sent,
+                       (unsigned long)log.partial, (unsigned long)log.timeouts,
+                       (unsigned long)log.tx_errors, (unsigned long)log.last_error,
+                       (unsigned int)log.fault);
+
+  (void)usb_log_printf("drop q=%lu nr=%lu flt=%lu inv=%lu trunc=%lu act=%lu deact=%lu\r\n",
+                       (unsigned long)log.dropped_queue_full, (unsigned long)log.dropped_not_ready,
+                       (unsigned long)log.dropped_fault, (unsigned long)log.dropped_invalid,
+                       (unsigned long)log.truncated, (unsigned long)log.activations,
+                       (unsigned long)log.deactivations);
+}
+
+static void heartbeat_task(void *argument)
+{
+  TickType_t wake_time = xTaskGetTickCount();
+  const TickType_t period = pdMS_TO_TICKS(HEARTBEAT_PERIOD_MS);
+
+  (void)argument;
+
+  for (;;)
+  {
+    /* pdFALSE: the task was already late and did not block (missed period). */
+    if (xTaskDelayUntil(&wake_time, period) == pdFALSE)
+    {
+      g_heartbeat_stats.missed++;
+    }
+
+    TickType_t late_ticks = xTaskGetTickCount() - wake_time;
+    uint32_t late_ms = (uint32_t)(late_ticks * portTICK_PERIOD_MS);
+    if (late_ms > g_heartbeat_stats.max_late_ms)
+    {
+      g_heartbeat_stats.max_late_ms = late_ms;
+    }
+
+    HAL_GPIO_TogglePin(USER_LED_PORT, USER_LED_PIN);
+    g_heartbeat_stats.ticks++;
+
+    if ((g_heartbeat_stats.ticks % HEARTBEAT_DIAG_EVERY) == 0U)
+    {
+      heartbeat_log_diagnostics();
+    }
+  }
+}
+
+bool heartbeat_init(void)
+{
+  TaskHandle_t task = xTaskCreateStatic(heartbeat_task, "heartbeat", HEARTBEAT_TASK_STACK, NULL,
+                                        HEARTBEAT_TASK_PRIORITY, s_hb_stack, &s_hb_tcb);
+  return task != NULL;
+}
+
+void heartbeat_get_stats(heartbeat_stats_t *p_stats)
+{
+  if (p_stats != NULL)
+  {
+    taskENTER_CRITICAL();
+    *p_stats = g_heartbeat_stats;
+    taskEXIT_CRITICAL();
+  }
+}

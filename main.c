@@ -16,6 +16,7 @@
   */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
+#include "app_main.h"
 
 /* Private typedef -----------------------------------------------------------*/
 /* Private define ------------------------------------------------------------*/
@@ -43,7 +44,7 @@ int main(void)
     /*
       * You can start your application code here
       */
-    while (1) {}
+    app_main(); /* app/Src/app_main.c: tasks, USBX, FreeRTOS scheduler; never returns */
   }
 } /* end main */
 

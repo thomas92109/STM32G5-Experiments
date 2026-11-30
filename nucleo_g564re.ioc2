@@ -3837,7 +3837,7 @@ solution:
                   "memory_management": {
                     "memory_management_schema": "HEAP_4",
                     "dynamic_memory_allocation": true,
-                    "static_memory_allocation": false,
+                    "static_memory_allocation": true,
                     "total_heap_size": 32768,
                     "more": {
                       "application_allocated_heap": false,
@@ -4087,7 +4087,7 @@ solution:
                       "ux_enforce_safe_alignment": false,
                       "ux_align_min": 8,
                       "ux_debug_log_size": 16384,
-                      "ux_periodic_rate": 100,
+                      "ux_periodic_rate": 1000,
                       "ux_control_transfer_timeout": 10000,
                       "ux_non_control_transfer_timeout": 50000
                     }

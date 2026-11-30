@@ -1,7 +1,7 @@
 {
   "disclaimer": "Do not modify this file as it is used by STM32CubeMX2 to determine what and how to update your project with new configuration",
   "version": "1.0.0",
-  "timestamp": "2026-11-30T07:35:56.374Z",
+  "timestamp": "2026-11-30T08:47:38.013Z",
   "files": [
     {
       "fileGroup": "project_file",
@@ -15,7 +15,7 @@
       "fileGroup": "generated",
       "checksum": {
         "algo": "sha256",
-        "digest": "128c171ea295b1176854c4f1c886e1b03c9306337c7db95adc2055836b6583ab"
+        "digest": "de7a3a9c98eb71048d24ccb4594c128032e38ad13f4915545ed85551a837c202"
       },
       "file": "CMakePresets.json"
     },
@@ -39,7 +39,7 @@
       "fileGroup": "generated",
       "checksum": {
         "algo": "sha256",
-        "digest": "ab224a0ee96ce1170819ed9170a3776326751f0013de68b01afa13c552229ee1"
+        "digest": "1a6def6da2fe3ff9504924b425caf3f2ed1b40dee1c11f54df60175bb31df3a9"
       },
       "file": "cmake/components.cmake"
     },
@@ -47,7 +47,7 @@
       "fileGroup": "generated",
       "checksum": {
         "algo": "sha256",
-        "digest": "f56aa2abd13160477b860232d916d00cf12847bdc21aa2fa52c31167185f1598"
+        "digest": "e9557dd44a672f0d6ea8a3bca506804218b107e1222e295ac2928c4fca3d661a"
       },
       "file": "cmake/files.cmake"
     },
@@ -55,7 +55,7 @@
       "fileGroup": "generated",
       "checksum": {
         "algo": "sha256",
-        "digest": "930c6d7c57007aaf293e1a9738aab18b73651925af4669250888eb60b2ffe675"
+        "digest": "ca91134c218d74794c3ae6299bc598d5dabc5973fa5393e24054390bb5cbd04f"
       },
       "file": "cmake/flags.cmake"
     },
@@ -71,7 +71,7 @@
       "fileGroup": "generated",
       "checksum": {
         "algo": "sha256",
-        "digest": "26aea163f3c5801fcaf782b4ce99c628a882f7d68c4a219ed7380448f285c898"
+        "digest": "cc13bba44d1be2171888a8c6ac895c4a24297c6614b2411dd67bcb95dfedc27e"
       },
       "file": "cmake/target.cmake"
     },
@@ -407,7 +407,7 @@
       "fileGroup": "generated",
       "checksum": {
         "algo": "sha256",
-        "digest": "4e925749e10f0815fd42baf7cc77c5d66925969b65e8231c0f6bdde344fb131b"
+        "digest": "172a480aa9bf11cba31052648142615cabac425234ac92853fff26dcac8436a1"
       },
       "file": "generated/middleware/FreeRTOSConfig.h"
     },
@@ -543,7 +543,7 @@
       "fileGroup": "generated",
       "checksum": {
         "algo": "sha256",
-        "digest": "f815212123acb4d664d90979ed251141b0e031aa4f2947421a23739738df4bce"
+        "digest": "590253d09ce42cc2f774564732b0175858572443894b74097592f1129efdaadb"
       },
       "file": "generated/middleware/ux_user.h"
     },
@@ -2186,6 +2186,22 @@
         "digest": "c39f647b77745f938c2159f980d76178ed41cd5bf2f2b82f54aa900f7dfa330d"
       },
       "file": "user_modifiable/_debug_GCC_NUCLEO-G564RE/RTE_Components.h"
+    },
+    {
+      "fileGroup": "RTE",
+      "checksum": {
+        "algo": "sha256",
+        "digest": "b6e05cce66f32868b3f08ca31ac1b37d4e20292fd1f7dfe21d3d4289ee5d203b"
+      },
+      "file": "user_modifiable/_release_GCC_NUCLEO-G564RE/Pre_Include_Global.h"
+    },
+    {
+      "fileGroup": "RTE",
+      "checksum": {
+        "algo": "sha256",
+        "digest": "853c8e7c006084fe844268c33188b120b441b2479427d7145170135d5c5dc519"
+      },
+      "file": "user_modifiable/_release_GCC_NUCLEO-G564RE/RTE_Components.h"
     },
     {
       "fileGroup": "project_file",
