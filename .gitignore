@@ -7,6 +7,9 @@ out/
 *.map
 *.list
 
+# STM32CubeMX2 backup copies (--diff overwrite_with_backup keeps <file>_bckp)
+*_bckp
+
 # Python environments created by tooling
 .venv/
 venv/

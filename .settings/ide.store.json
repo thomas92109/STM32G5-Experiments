@@ -1,0 +1,10 @@
+{
+  "source": {
+    "sourceType": "STM32CubeMX2"
+  },
+  "board": "NUCLEO-G564RE",
+  "device": "STM32G564RET3",
+  "core": "Cortex-M33",
+  "order": 0,
+  "toolchain": "GCC"
+}
