@@ -19,7 +19,7 @@ Source tags: **[MX2]** CubeMX2 CLI output · **[gen]** generated code in this re
 | `stm32g5xx_dfp` | 2.0.0 | see `stm32g5xx_dfp/LICENSE.md` |
 | `nucleo-g564re_hw-board` | 2.0.0 | see `misc/…/LICENSE.txt` |
 | `freertos` pack → FreeRTOS kernel | 2.2.0 → 11.3.1 | **MIT** (pack `LICENSE.md`: Amazon, Arm, STMicroelectronics) |
-| `usbx` pack → USBX | 2.2.0 → 6.5.1 | `%LOCALAPPDATA%\stm32cube\packs\STMicroelectronics\usbx\2.2.0\LICENSE.md` |
+| `usbx` pack → USBX | 2.2.0 → 6.5.1 | **MIT** (pack `LICENSE.md`: eclipse-threadx/usbx_STM32, USBX) |
 | `syscalls` | 2.0.2 | – |
 | GNU Arm GCC (bundle) | 14.3.1+st.2 | – |
 | CMake / Ninja (bundles) | 4.0.1+st.3 / 1.13.1+st.1 | – |

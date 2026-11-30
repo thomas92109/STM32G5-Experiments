@@ -121,4 +121,4 @@ servers (`cubeprog`, `stm32-sidekick-kb`, `stm32-errata-hunter`, `debugmcp`). VS
 running with DebugMCP active for `debugmcp` to connect.
 
 Licenses accepted with user approval: ST SLA0044 Rev 6, SLA0048 Rev 6, BSD-2/3-Clause, MIT
-(agentic AI bundles, 2026-11-29); FreeRTOS pack MIT and USBX pack license (Phase 2).
+(agentic AI bundles, 2026-11-29); FreeRTOS 2.2.0 and USBX 2.2.0 packs, both MIT (Phase 2).
