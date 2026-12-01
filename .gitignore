@@ -21,6 +21,9 @@ machine-catalog.json
 # Personal Claude Code settings
 .claude/settings.local.json
 
+# VS Code debug configuration: pins one specific ST-LINK probe by serial number (machine-specific)
+.vscode/launch.json
+
 # OS / editor noise
 Thumbs.db
 .DS_Store

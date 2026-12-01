@@ -51,6 +51,10 @@
     {
       "name": "st-arm-clangd",
       "version": "19.1.2+st.3"
+    },
+    {
+      "name": "stlink-gdbserver",
+      "version": "^7.14.0+st.2"
     }
   ]
 }
