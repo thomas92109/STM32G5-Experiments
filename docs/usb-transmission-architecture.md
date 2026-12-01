@@ -91,3 +91,30 @@ heartbeat task (prio 3) ── LED 500 ms (xTaskDelayUntil), diagnostics every 5
 6. Errata 2.18.1: DWT cycle count from CTR entry to `USB_DRD_ReadPMA()` in the release build.
 7. Float formatting: log `%f`/`%e`/`%g` of `1e300`, `-1e-300`, `5e-324`, `NAN`, `INFINITY`, `0.1`
    from two tasks concurrently; verify output and that the heartbeat's `libc=` stays well below 4096.
+
+## 5. Hardware test results
+
+### Test 2, stall: PASSED (2026-11-30)
+
+Setup: NUCLEO-G564RE, debug build plus a throwaway test task (priority 2, one ~130-byte line
+every 10 ms, about 12 KB/s) kept on local branch `scratch/stall-test` and never merged. Host side: a
+script opened COM4 with DTR asserted and never read it. Counters were read with the target paused
+under the debugger, then execution was resumed.
+
+| Counter | Value |
+|---|---|
+| `sent` | 98 (about 12 KB went out before Windows stopped draining) |
+| `timeouts` / `fault` | 1 / true: the first 100 ms write timeout latched the fault |
+| `dropped_fault` | 3597 (later messages dropped cleanly) |
+| `dropped_queue_full` | 0 (the latch stopped the TX task before the 32-slot queue filled) |
+| heartbeat | 155 ticks, `missed` 0, `max_late_ms` 0 |
+| test task | 7794 attempts in about 78 s (about 100/s), none blocked |
+
+Conclusion: a stalled host does not block the heartbeat or the producers, and the latched-fault
+policy behaves as designed. Not covered: disconnect/reconnect (test 3), queue overflow without a
+fault latch (test 4), CRS, errata timing, float formatting (tests 5 to 7).
+
+Notes: the first run after a re-flash showed only `dropped_not_ready`, because no host had the port
+open (DTR low); the stall needs a host that opens the port and then stops reading. Tested image
+was the throwaway build, not the `main` firmware (the `main` image was restored afterwards,
+SHA-256 `4E5057FA…8899`).
