@@ -3838,7 +3838,7 @@ solution:
                     "memory_management_schema": "HEAP_4",
                     "dynamic_memory_allocation": true,
                     "static_memory_allocation": true,
-                    "total_heap_size": 32768,
+                    "total_heap_size": 16384,
                     "more": {
                       "application_allocated_heap": false,
                       "stack_allocation_from_separate_heap": false,
