@@ -1,0 +1,6 @@
+# clangd (STM32Cube clangd extension): the CMake build writes compile_commands.json into
+# build/<preset>/, which clangd does not search by itself (it only checks <root>/ and <root>/build/).
+# Index against the debug preset; run `cube cmake -S . --preset debug_GCC_NUCLEO-G564RE` once
+# (or any build of that preset) so the file exists.
+CompileFlags:
+  CompilationDatabase: build/debug_GCC_NUCLEO-G564RE
