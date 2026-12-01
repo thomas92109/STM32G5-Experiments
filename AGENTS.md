@@ -28,9 +28,7 @@ Configuration details: [docs/baseline-configuration.md](docs/baseline-configurat
    - Connector calls: `cube cube-agentic-ai-mx2-skill ...`.
    - Never launch the MX2 GUI from an agent, never pass `--port`, never run
      `mx shutdown`.
-4. **Never read, parse or edit an `.ioc2` file directly.** The only permitted
-   access is the read-only-flag test defined by ST's
-   `cube-agentic-ai-mx2-ioc2-guard` rule. This applies to `reference/*.ioc2` too.
+
 5. **Regenerate** firmware after any hardware or middleware configuration
    change, then build, then review `git diff` before committing.
 6. Regenerate only with `pwsh tools/regenerate.ps1` (CMake, targets
@@ -148,8 +146,7 @@ without explicit user authorization in the current session.**
 - Treat **any** target connection as a reset: cubeprog `read_stm32_memory`
   connects in *Normal mode with software reset* even when `mode: HOTPLUG` is
   passed (connector 1.0.0 / Programmer 2.24.0).
-- Programming a new or changed image additionally needs approval naming the image
-  path and its SHA-256.
+
 - Use the cubeprog MCP server for programming and inspection, never
   `STM32_Programmer_CLI` directly. Only one owner of the ST-LINK at a time: no
   flashing while a debug session is active.
