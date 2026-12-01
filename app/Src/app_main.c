@@ -19,6 +19,8 @@
 #include "heartbeat.h"
 #include "usb_log.h"
 
+extern bool stall_test_init(void); /* THROWAWAY: scratch branch only */
+
 /* Start-up failure before or instead of the scheduler: fast LED blink forever.
    HAL_Delay() busy-waits on the TIM6 time base; acceptable only in this terminal
    error path, where no other task can run. */
@@ -34,7 +36,7 @@ static void app_startup_failed(void)
 
 void app_main(void)
 {
-  if (!usb_log_init() || !heartbeat_init())
+  if (!usb_log_init() || !heartbeat_init() || !stall_test_init())
   {
     app_startup_failed();
   }

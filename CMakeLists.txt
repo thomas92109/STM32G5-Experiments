@@ -21,6 +21,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
   app/Src/app_main.c
   app/Src/clock_recovery.c
   app/Src/heartbeat.c
+  app/Src/stall_test.c
   app/Src/usb_log.c
 )
 
