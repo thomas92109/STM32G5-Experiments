@@ -49,3 +49,9 @@ target_link_directories(${CMAKE_PROJECT_NAME} PUBLIC
 target_link_libraries(${CMAKE_PROJECT_NAME} PUBLIC
   # Add additional linker libraries here
 )
+
+# Print the flash/RAM section summary after every link (ST toolchain `size`).
+add_custom_command(TARGET ${CMAKE_PROJECT_NAME} POST_BUILD
+  COMMAND ${CMAKE_SIZE} -A $<TARGET_FILE:${CMAKE_PROJECT_NAME}>
+  VERBATIM
+)
