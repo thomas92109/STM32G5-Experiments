@@ -1,7 +1,7 @@
 {
   "disclaimer": "Do not modify this file as it is used by STM32CubeMX2 to determine what and how to update your project with new configuration",
   "version": "1.0.0",
-  "timestamp": "2026-12-01T09:02:05.270Z",
+  "timestamp": "2026-12-04T07:06:38.850Z",
   "files": [
     {
       "fileGroup": "project_file",
@@ -351,7 +351,7 @@
       "fileGroup": "generated",
       "checksum": {
         "algo": "sha256",
-        "digest": "4a6004563df2eed00eb1690a80ce63ee94bab5d0c270c204af0fcfffbe68c302"
+        "digest": "904815dc72e734f97edd2f2b63e2b6afeb1c218d2ce16873ca96d623c8701aba"
       },
       "file": "generated/hal/mx_usb_drd_fs.c"
     },
@@ -447,7 +447,7 @@
       "fileGroup": "generated",
       "checksum": {
         "algo": "sha256",
-        "digest": "dcb75a57295b96a0c1e74f39eaf19540ac5004f6cafb7f105e3729da923d6ffe"
+        "digest": "0f8ffb9afd60db68a12208e156bad191874295cf2566a4d309d6d8345e76bf06"
       },
       "file": "generated/middleware/mx_usbx_app.h"
     },
@@ -455,7 +455,7 @@
       "fileGroup": "generated",
       "checksum": {
         "algo": "sha256",
-        "digest": "96020e9cb1223765cf1963c36d251e4c94e5c1e55f61d15c32f2424841154500"
+        "digest": "1aa5c41ffa5fb70b7bee070497dd07fb45934b6bcc63749fd75d5ca55e970ea0"
       },
       "file": "generated/middleware/mx_usbx_device.c"
     },
@@ -543,7 +543,7 @@
       "fileGroup": "generated",
       "checksum": {
         "algo": "sha256",
-        "digest": "590253d09ce42cc2f774564732b0175858572443894b74097592f1129efdaadb"
+        "digest": "da2a92dbdee4b4ffa921a21ae71a85e42b2883a0e07804e756eabb5f9d19e3ef"
       },
       "file": "generated/middleware/ux_user.h"
     },

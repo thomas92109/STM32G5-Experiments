@@ -1,14 +1,20 @@
 /**
   * @file    usb_log.h
-  * @brief   Asynchronous debug logging over the USBX CDC ACM virtual COM port.
+  * @brief   Asynchronous text output over the two USBX CDC ACM virtual COM ports.
   *
-  * Producers (FreeRTOS tasks) submit fixed-size messages into a bounded queue
-  * without waiting. A dedicated low-priority TX task is the only caller of the
-  * blocking USBX write API. See docs/usb-transmission-architecture.md.
+  * Two independent ports (docs/usb-transmission-architecture.md):
+  *   USB_LOG_PORT_DEBUG  first CDC ACM function: debug log (usb_log_* API, unchanged)
+  *   USB_LOG_PORT_DATA   second CDC ACM function: measurement data (usb_log_port_* API)
+  *
+  * Per port: a bounded static queue, a dedicated low-priority TX task (the only caller
+  * of the blocking USBX write API for that port), the active CDC ACM instance, the DTR
+  * gate, the counters and the latched write-timeout fault. Producers submit fixed-size
+  * messages without waiting. Text formatting is shared and serialized (newlib).
   */
 #ifndef USB_LOG_H
 #define USB_LOG_H
 
+#include <stdarg.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -17,20 +23,29 @@
 extern "C" {
 #endif
 
-#define USB_LOG_QUEUE_LENGTH       32U    /* messages                                  */
-#define USB_LOG_MSG_SIZE           128U   /* bytes per queue element (length + text)   */
+#define USB_LOG_MSG_SIZE           256U   /* bytes per queue element (length + text)   */
 #define USB_LOG_TEXT_MAX           (USB_LOG_MSG_SIZE - 1U)
+#define USB_LOG_DEBUG_QUEUE_LENGTH 16U    /* messages (16 x 256 B = 4 KiB)             */
+#define USB_LOG_DATA_QUEUE_LENGTH  8U     /* messages (8 x 256 B = 2 KiB)              */
 #define USB_LOG_TX_TIMEOUT_MS      100U   /* finite USBX write timeout                 */
 #define USB_LOG_TX_TASK_PRIORITY   1U     /* lowest application priority (idle = 0)    */
-#define USB_LOG_TX_TASK_STACK      512U   /* words                                     */
+#define USB_LOG_TX_TASK_STACK      512U   /* words, per port                           */
 
-/** Counters, readable at any time (snapshot copy). */
+/** CDC ACM ports, in USB interface order (port 0 = interfaces 0/1, port 1 = 2/3). */
+typedef enum
+{
+  USB_LOG_PORT_DEBUG = 0,
+  USB_LOG_PORT_DATA  = 1,
+  USB_LOG_PORT_COUNT
+} usb_log_port_t;
+
+/** Counters of one port, readable at any time (snapshot copy). */
 typedef struct
 {
   uint32_t submitted;          /* messages accepted into the queue                     */
   uint32_t dropped_queue_full; /* queue full at submission                             */
   uint32_t dropped_not_ready;  /* not configured or host port closed (DTR = 0)         */
-  uint32_t dropped_fault;      /* logging suspended by the latched fault               */
+  uint32_t dropped_fault;      /* port suspended by its latched fault                  */
   uint32_t dropped_invalid;    /* ISR context, formatting error or scheduler state     */
   uint32_t truncated;          /* messages shortened to USB_LOG_TEXT_MAX               */
   uint32_t sent;               /* messages fully written                               */
@@ -41,21 +56,31 @@ typedef struct
   uint32_t activations;        /* CDC ACM activate events                              */
   uint32_t deactivations;      /* CDC ACM deactivate events                            */
   uint32_t last_error;         /* last USBX status code other than UX_SUCCESS          */
-  bool     fault;              /* latched: no USBX write until MCU reset               */
+  bool     fault;              /* latched: no USBX write on this port until MCU reset  */
 } usb_log_stats_t;
 
-/** Create the queue, the format mutex and the TX task. Call once before the scheduler starts. */
+/** Create the queues, the format mutex and both TX tasks. Call once before the scheduler starts. */
 bool usb_log_init(void);
 
+/* Any port ------------------------------------------------------------------*/
 /** Submit raw text (task context). Never waits. Returns false if the message was dropped. */
-bool usb_log_write(const char *text, size_t length);
+bool usb_log_port_write(usb_log_port_t port, const char *text, size_t length);
 
 /** Format with vsnprintf() and submit (task context, scheduler running). Never waits for
-  * queue space or USB; may wait briefly for the format mutex. %f/%e/%g are supported
-  * (-u _printf_float) and use the newlib heap (linker HEAP_SIZE, docs/KNOWN_ISSUES.md #6). */
-bool usb_log_printf(const char *format, ...) __attribute__((format(printf, 1, 2)));
+  * queue space or USB; may wait briefly for the shared format mutex. %f/%e/%g are supported
+  * (-u _printf_float) and use the newlib heap (linker HEAP_SIZE, docs/KNOWN_ISSUES.md #6).
+  * A message longer than USB_LOG_TEXT_MAX is cut; when the format ends with CR LF the cut
+  * message keeps its CR LF. */
+bool usb_log_port_printf(usb_log_port_t port, const char *format, ...)
+  __attribute__((format(printf, 2, 3)));
+bool usb_log_port_vprintf(usb_log_port_t port, const char *format, va_list args);
 
-/** Copy the current counters. */
+/** Copy the current counters of one port. */
+void usb_log_port_get_stats(usb_log_port_t port, usb_log_stats_t *p_stats);
+
+/* Debug port (USB_LOG_PORT_DEBUG), unchanged API -----------------------------*/
+bool usb_log_write(const char *text, size_t length);
+bool usb_log_printf(const char *format, ...) __attribute__((format(printf, 1, 2)));
 void usb_log_get_stats(usb_log_stats_t *p_stats);
 
 /** Bytes obtained by newlib malloc from _sbrk (high-water mark; newlib-nano never returns

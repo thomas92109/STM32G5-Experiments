@@ -64,12 +64,15 @@ Rules:
 
 CubeMX2 remains the authoritative source for hardware configuration, peripheral
 initialization, clocks, interrupts, DMA and supported middleware settings. Minimal
-modifications of **generated application callbacks and integration stubs** are
-permitted only when CubeMX2 provides no official user-owned extension mechanism
-(weak function, user hook, CMake stub) and only under these conditions:
+modifications of **generated application callbacks, integration stubs and USB packet
+memory (PMA) configuration** are permitted only when CubeMX2 provides no official
+user-owned extension mechanism (weak function, user hook, CMake stub, CubeMX2 setting)
+and only under these conditions (approved 2026-11-30, extended to PMA 2026-12-03):
 
-- The patched callback only **forwards** the call to a user-owned function in
-  `app/`; all substantive logic stays in `app/`.
+- A patched callback only **forwards** the call to a user-owned function in
+  `app/`; all substantive logic stays in `app/`. A PMA patch changes only
+  `HAL_PCD_PMAConfig()` arguments, and only when the CubeMX2 PMA table cannot
+  express a non-overlapping layout.
 - Never patch vendor HAL, CMSIS, FreeRTOS or USBX sources.
 - Every patch is applied by `tools/apply_generated_patches.py`: deterministic,
   version-controlled and idempotent, with the SHA-256 of the pristine generated
@@ -81,13 +84,40 @@ permitted only when CubeMX2 provides no official user-owned extension mechanism
 - Each patch is documented in `docs/MANUAL_STEPS.md` with its reason; remove it
   when a future CubeMX2 version provides an official extension mechanism.
 
-Approved patches:
+Approved patches: **none active.**
 
-| Patch id | File | Change | Approved |
+| Patch id | File | Change | Status |
 |---|---|---|---|
-| `usb-log-cdc-forward` | `generated/middleware/mx_usbx_device_cdc_acm.c` | `#include "usb_log_cdc_hooks.h"`; `usbd_cdc_acm_activate()` → `usb_log_cdc_activated()`; `usbd_cdc_acm_deactivate()` → `usb_log_cdc_deactivated()` | 2026-11-30 |
+| `usb-log-cdc-forward` | `generated/middleware/mx_usbx_device_cdc_acm.c` | forwarded `usbd_cdc_acm_activate/deactivate()` to `app/` | Approved 2026-11-30, **retired 2026-12-03** (superseded by the app-owned USBX device initialization below; the generated file is pristine again) |
 
-DTR changes need no further patch: the TX task reads them through the public
+#### App-owned USBX device initialization (approved 2026-12-03)
+
+CubeMX2 1.2.0 generates exactly one CDC ACM class instance. The firmware exposes two
+(debug log port + data port), so the USBX **device** initialization is user-owned:
+
+- CubeMX2 USBX `core/applicative/usbx_device_generate_init_code` = `false`. The generated
+  `app_usbx_init()` / `app_usbx_device_init()` and the generated CDC ACM callbacks are
+  **not called** (`--gc-sections` removes them); never call them in addition.
+- `app/Src/usb_device.c` performs, in the generated order: `ux_system_initialize()`
+  (pool size `APP_DEFAULT_STACK_SIZE` from CubeMX2), descriptor registration of both
+  CDC ACM functions with the ST descriptor library (public
+  `usb_device_descriptor_register_class()`), `ux_device_stack_initialize()`, two
+  `ux_device_stack_class_register()` calls with one callback set per port, and
+  `ux_dcd_stm32_initialize()` from a start task once the scheduler runs.
+- CubeMX2 still owns: the USB peripheral (`USB_DRD_FS.DEVICE`, including the **PMA
+  table**), all USBX settings (`ux_user.h`, pool size, request buffer length) and the
+  first CDC ACM function's endpoints. The second function's endpoint addresses are
+  defined in `app/Inc/usb_device.h` and must match CubeMX2 `pma_settings` entries 6..8.
+- **PMA layout rule:** no endpoint buffer may overlap the buffer descriptor table
+  (8 bytes per endpoint number, PMA 0x00–0x3F for EP0..EP7) or another buffer. CubeMX2
+  computes buffer addresses from a fixed base 0x20, so `pma_settings[0]` is a 32-byte
+  reservation (EP7 OUT, never opened) and every real buffer starts at 0x40 or above.
+  `usb_device_init()` verifies the generated layout at start-up (start-up fails visibly
+  otherwise) and `tools/apply_generated_patches.py` checks the reservation after every
+  regeneration (`pma-bdt-reservation`).
+- Documented in `docs/MANUAL_STEPS.md` and `docs/baseline-configuration.md` §14.
+
+DTR changes need no patch: each TX task reads them through the public
 `UX_SLAVE_CLASS_CDC_ACM_IOCTL_GET_LINE_STATE`.
 - Put all custom application code in **separate user-owned files** under
   `app/Inc` and `app/Src`, added through the `target_sources` /
@@ -270,8 +300,9 @@ Pitfalls of the installed stack (must be handled by the logging design):
   transfer semaphore with no waiter (completion or `IOCTL_ABORT_PIPE`); the
   semaphores live for the whole stack lifetime, so neither abort nor reconnection
   resynchronizes the endpoint (upstream eclipse-threadx/usbx#165, unfixed).
-  **Policy: a write timeout latches a USB-log fault until MCU reset** (temporary
-  workaround, [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md)).
+  **Policy: a write timeout latches a fault on that port until MCU reset** (temporary
+  workaround, [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md)). Transfer semaphores are
+  per endpoint and the write mutex per CDC ACM instance, so the other port keeps working.
 - A host-halted IN endpoint makes the writer loop on `vTaskDelay(100 ms)` with no
   timeout; only the dedicated TX task may ever call the write API.
 - `ux_device_class_cdc_acm_write()` checks the device state before dereferencing
@@ -293,7 +324,10 @@ Rules:
   message queue **without waiting** (`xQueueSend(…, 0)`), using fixed-size
   messages (no per-message dynamic allocation); a **dedicated, low-priority USB TX
   task** blocks indefinitely on the empty queue and is the only caller of
-  `ux_device_class_cdc_acm_write()`.
+  `ux_device_class_cdc_acm_write()` for its port.
+- Two CDC ACM ports (`usb_log_port_t`: debug, data) are fully independent: own queue,
+  TX task, CDC instance pointer, DTR gate, counters and latched fault. Only the newlib
+  formatting mutex is shared. A stalled or faulted port must not affect the other.
 - Every USB transfer has a finite timeout (target **100 ms**). Handle partial
   transfers, timeouts, disconnection and reconnection.
 - A stalled, disconnected or slow host must never block unrelated tasks. Drop
@@ -302,7 +336,8 @@ Rules:
 - Never format (`printf`) or transmit over USB inside an ISR.
 - Hardware test requirement: deliberately stall USB communication (host stops
   reading / port closed / cable removed) and verify that the heartbeat and other
-  application tasks keep their intended rates.
+  application tasks keep their intended rates. With two ports, also stall one port
+  and verify that the other keeps transmitting.
 
 ### 9.6 FreeRTOS interrupt priorities
 

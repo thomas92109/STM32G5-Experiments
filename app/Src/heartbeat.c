@@ -48,6 +48,26 @@ static void heartbeat_log_diagnostics(void)
                        (unsigned long)log.dropped_fault, (unsigned long)log.dropped_invalid,
                        (unsigned long)log.truncated, (unsigned long)log.activations,
                        (unsigned long)log.deactivations);
+
+  /* Second CDC ACM port (data), reported on the debug port. */
+  usb_log_port_get_stats(USB_LOG_PORT_DATA, &log);
+  (void)usb_log_printf("data sub=%lu sent=%lu to=%lu err=%lu last=0x%lx fault=%u q=%lu nr=%lu "
+                       "flt=%lu act=%lu deact=%lu\r\n",
+                       (unsigned long)log.submitted, (unsigned long)log.sent,
+                       (unsigned long)log.timeouts, (unsigned long)log.tx_errors,
+                       (unsigned long)log.last_error, (unsigned int)log.fault,
+                       (unsigned long)log.dropped_queue_full, (unsigned long)log.dropped_not_ready,
+                       (unsigned long)log.dropped_fault, (unsigned long)log.activations,
+                       (unsigned long)log.deactivations);
+}
+
+/* Test traffic for the second CDC ACM port until real measurement data exists. */
+static void heartbeat_data_port_test(void)
+{
+  static uint32_t s_seq;
+
+  (void)usb_log_port_printf(USB_LOG_PORT_DATA, "test seq=%lu t=%lums\r\n", (unsigned long)s_seq++,
+                            (unsigned long)(xTaskGetTickCount() * portTICK_PERIOD_MS));
 }
 
 static void heartbeat_task(void *argument)
@@ -74,6 +94,11 @@ static void heartbeat_task(void *argument)
 
     HAL_GPIO_TogglePin(USER_LED_PORT, USER_LED_PIN);
     g_heartbeat_stats.ticks++;
+
+    if ((g_heartbeat_stats.ticks % HEARTBEAT_DATA_TEST_EVERY) == 0U)
+    {
+      heartbeat_data_port_test();
+    }
 
     if ((g_heartbeat_stats.ticks % HEARTBEAT_DIAG_EVERY) == 0U)
     {

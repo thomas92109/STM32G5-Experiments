@@ -23,11 +23,8 @@
 /* Private define ------------------------------------------------------------*/
 /* Private macro -------------------------------------------------------------*/
 /* Private variables ---------------------------------------------------------*/
-hal_pcd_handle_t *p_usb_device = UX_NULL;
-TaskHandle_t ux_device_app_thread;
 /* Private function prototypes -----------------------------------------------*/
 static UINT usbd_event_callback(ULONG Device_State);
-VOID app_ux_device_thread_entry(void *argument);
 /**
   * @brief  Application USBX Device Initialization.
   */
@@ -70,13 +67,6 @@ UINT app_usbx_device_init(VOID)
   if (status != UX_SUCCESS)
   {
     return status;
-  }
-  /* Create the device application main thread */
-  if (xTaskCreate(app_ux_device_thread_entry,UX_DEVICE_APP_THREAD_NAME,
-                  UX_DEVICE_APP_THREAD_STACK_SIZE, NULL,
-                  UX_DEVICE_APP_THREAD_PRIO, &ux_device_app_thread) != pdPASS)
-  {
-    return UX_THREAD_ERROR;
   }
   return UX_SUCCESS;
 }
@@ -129,17 +119,6 @@ UINT app_usbx_device_deinit(VOID)
 {
   UINT status = UX_SUCCESS;
 
-  if (p_usb_device != UX_NULL)
-  {
-  /* Unregister USB device controller. */
-  status = _ux_dcd_stm32_uninitialize(0, (ULONG)p_usb_device);
-
-  if (status != UX_SUCCESS)
-  {
-    return status;
-  }
-    p_usb_device = UX_NULL;
-  }
 
   /* Unregister CDC ACM class. */
   status = ux_device_stack_class_unregister(_ux_system_slave_class_cdc_acm_name, ux_device_class_cdc_acm_entry);
@@ -156,31 +135,4 @@ UINT app_usbx_device_deinit(VOID)
     return status;
   }
   return UX_SUCCESS;
-}
-/**
-  * @brief  Function implementing app_ux_device_thread_entry.
-  * @param  thread_input: User thread input parameter.
-  * @retval none
-  */
-VOID app_ux_device_thread_entry(void *argument)
-{
-  UINT status = UX_SUCCESS;
-
-  UX_PARAMETER_NOT_USED(argument);
-
-  /* Initialization of USB device */
-  if (p_usb_device == UX_NULL)
-  {
-    /* Initialization of USB device */
-    p_usb_device = mx_usb_drd_fs_device_gethandle();
-
-    /* Initialize the device controller driver */
-    status = ux_dcd_stm32_initialize(0, (ULONG)p_usb_device);
-    if (status != UX_SUCCESS)
-    {
-      return;
-    }
-  }
-  /* Suspend the USB device thread */
-  vTaskSuspend(ux_device_app_thread);
 }

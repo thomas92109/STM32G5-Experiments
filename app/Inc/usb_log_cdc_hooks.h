@@ -1,21 +1,22 @@
 /**
   * @file    usb_log_cdc_hooks.h
-  * @brief   Entry points called from the generated USBX CDC ACM callbacks.
+  * @brief   CDC ACM activate/deactivate entry points of usb_log.
   *
-  * generated/middleware/mx_usbx_device_cdc_acm.c is patched by
-  * tools/apply_generated_patches.py to forward usbd_cdc_acm_activate() and
-  * usbd_cdc_acm_deactivate() here (approved exception, AGENTS.md section 2).
-  * Both may run in USB interrupt context (bus reset / disconnect / SET_CONFIGURATION).
+  * Called from the CDC ACM class callbacks registered by app/Src/usb_device.c (one
+  * parameter set per port). They may run in USB interrupt context (bus reset /
+  * disconnect / SET_CONFIGURATION).
   */
 #ifndef USB_LOG_CDC_HOOKS_H
 #define USB_LOG_CDC_HOOKS_H
+
+#include "usb_log.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-void usb_log_cdc_activated(void *cdc_acm_instance);
-void usb_log_cdc_deactivated(void *cdc_acm_instance);
+void usb_log_port_cdc_activated(usb_log_port_t port, void *cdc_acm_instance);
+void usb_log_port_cdc_deactivated(usb_log_port_t port, void *cdc_acm_instance);
 
 #ifdef __cplusplus
 }

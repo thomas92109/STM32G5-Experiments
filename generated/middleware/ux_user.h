@@ -133,7 +133,7 @@ extern "C" {
    on any endpoint. This value cannot be less than the maximum packet size of any endpoint. The default
    is 4096 bytes but can be reduced in memory constrained environments. For cd-rom support in the storage
    class, this value cannot be less than 2048.  */
-/* #define UX_SLAVE_REQUEST_DATA_MAX_LENGTH 2048 */
+#define UX_SLAVE_REQUEST_DATA_MAX_LENGTH 512
 
 /* Defined, this value will only enable the device side of usbx.  */
 #define UX_DEVICE_SIDE_ONLY

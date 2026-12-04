@@ -14,6 +14,15 @@ production use of this implementation; **E** = acceptable for this controlled Nu
 | 6 | newlib-nano `vsnprintf()`: thread safety not verifiable from sources; float formatting uses the newlib heap | E | mitigated: mutex, 4 KiB heap, content check |
 | 7 | `.settings/exported-files.json` timestamp changes when CubeMX2 rewrites a file | I | accepted |
 | 8 | DebugMCP endpoint is unauthenticated (loopback only) | I | accepted, see AGENTS.md §10 |
+| 9 | Two CDC ACM ports share one USB device stack (since 2026-12-03) | E | by design; see below |
+
+**#9 details.** Issues #1–#3 apply to each port separately: a write timeout latches the fault of
+that port only (transfer semaphores are per endpoint, the write mutex per CDC instance; from the
+USBX sources, to be confirmed by hardware test 9 in usb-transmission-architecture.md). A bus reset
+or cable disconnect deactivates both ports at once, so both TX tasks are exposed to the disconnect
+race (#1). A real recovery from #2 (restarting the USBX device stack) would drop both ports. The
+device descriptor changed (4 interfaces) with the same VID/PID 0x0483/0x5710: if Windows shows a
+stale device or wrong COM ports, remove the device in Device Manager and re-plug.
 
 ---
 

@@ -137,9 +137,9 @@ syscall ceiling; TIM6 follows ST example 13242 (15).
 - Instance `USB_DRD_FS` in device (PCD) mode, full speed, embedded PHY, SOF output off,
   LPM/BCD off, bulk double-buffer off. Pins PA11 = `USB_DM` (board label `USB_FS_N`),
   PA12 = `USB_DP` (`USB_FS_P`). [MX2]
-- PMA (packet memory) allocation, 64 bytes each, identical to example 13242:
-  EP0 IN @0x20, EP0 OUT @0x60, EP 0x81 IN (CDC notification) @0xA0, EP 0x01 OUT (data) @0xE0,
-  EP 0x82 IN (data) @0x120.
+- PMA (packet memory) allocation: **superseded by §14** (two CDC ACM functions). Baseline
+  layout (one function, identical to example 13242): EP0 IN @0x20, EP0 OUT @0x60,
+  EP 0x81 IN @0xA0, EP 0x01 OUT @0xE0, EP 0x82 IN @0x120, 64 bytes each.
 - USBX: FreeRTOS mode, device side only, CDC ACM class, descriptors VID 0x0483 (1155) / PID 0x5710
   (22288), "STMicroelectronics" / "STM32 USBD Device", serial `000000000001`, max power 50 mA
   (`USBD_MAX_POWER 50`; descriptor `bMaxPower` = `USBD_CONFIG_MAXPOWER` 0x19 = 25 × 2 mA). CDC endpoints: notification IN 1 (8 B, bInterval 5), data IN 2 (64 B), data OUT 1 (64 B).
@@ -306,3 +306,64 @@ builds → ≈ 80–100 cycles (≈ 0.3 µs) for the default 10 iterations; see 
 
 Regeneration test (Phase 3): unchanged regeneration → no diff; deleted patched file → regenerated
 pristine and re-patched identically; debug and release ELF bit-identical after rebuild.
+
+## 14. Dual CDC ACM (2026-12-03)
+
+Second USB CDC ACM function (data port) next to the debug log port. CubeMX2 1.2.0 generates
+one CDC ACM instance only, so the USBX device initialization is app-owned
+([MANUAL_STEPS.md](MANUAL_STEPS.md), AGENTS.md §2).
+
+| Area | Change | How |
+|---|---|---|
+| FreeRTOS | `core/basic/memory_management/total_heap_size` 32768 → **16384** (measured peak 4 760 B, before this change) | CubeMX2 CLI (commit `8700de5`) |
+| USBX | `core/applicative/usbx_device_generate_init_code` = **false** (no generated device thread) | CubeMX2 CLI |
+| USBX | `core/basic/device_class/device_core/more/ux_slave_request_data_max_length` 2048 → **512** (`UX_SLAVE_REQUEST_DATA_MAX_LENGTH`) | CubeMX2 CLI |
+| USB PMA | `USB_DRD_FS.DEVICE` `basic/pma_settings`: 9 entries (below) | CubeMX2 CLI |
+| USBX init | `app/Src/usb_device.c`: pool, descriptors of both functions, stack, two class instances, start task | user code |
+| Logging | `app/Src/usb_log.c`: two independent ports; 16 × 256 B debug queue, 8 × 256 B data queue; a cut message keeps its CR LF | user code |
+| Test traffic | heartbeat sends `test seq=<n> t=<ms>` on the data port every 1 s and a `data …` status line on the debug port every 5 s | `app/Src/heartbeat.c` |
+| Patches | `usb-log-cdc-forward` retired; no active patch | `tools/apply_generated_patches.py` |
+
+USB interfaces: 0/1 = debug port (IAD + CDC control + data), 2/3 = data port. Device class
+composite (0xEF/0x02/0x01), VID/PID unchanged (0x0483/0x5710).
+
+PMA layout (2048 B; buffer descriptor table 0x00–0x3F, 8 B per endpoint number):
+
+| Entry | Endpoint | Use | Address | Size |
+|---|---|---|---|---|
+| 0 | EP7 OUT | **reservation only** (never opened): keeps buffers clear of the BDT | 0x20 | 32 |
+| 1 | 0x80 | EP0 IN | 0x40 | 64 |
+| 2 | 0x00 | EP0 OUT | 0x80 | 64 |
+| 3 | 0x81 | debug: notification IN (MPS 8, bInterval 5) | 0xC0 | 64 |
+| 4 | 0x01 | debug: bulk OUT | 0x100 | 64 |
+| 5 | 0x82 | debug: bulk IN | 0x140 | 64 |
+| 6 | 0x83 | data: notification IN | 0x180 | 64 |
+| 7 | 0x03 | data: bulk OUT | 0x1C0 | 64 |
+| 8 | 0x84 | data: bulk IN | 0x200 | 64 |
+
+PMA used: 0x240 = 576 of 2048 B. Endpoint numbers 0..4 of 8.
+
+USBX memory pool (10 240 B, `APP_DEFAULT_STACK_SIZE`, now `s_usbx_pool` in `usb_device.c`; the
+generated `ux_system_memory_buffer` is discarded by `--gc-sections`): 6 data endpoint buffers ×
+512 B = 3 KiB (was 3 × 2048 B = 6 KiB with one function), plus the control buffer (256 B) and
+the device, interface, endpoint and class structures. Not yet measured on target.
+
+FreeRTOS heap: the generated USBX device thread (1024 words + TCB, about 4.2 KB) is no longer
+created; the second CDC ACM instance adds 3 endpoint semaphores and its class mutexes
+(estimate < 0.5 KB). Measure with the heartbeat `rtos=` field.
+
+Tasks (static): heartbeat 3 (384 words), usb_start 2 (256 words, deletes itself after
+`ux_dcd_stm32_initialize()`), usb_log_tx 1 (512 words), usb_data_tx 1 (512 words).
+
+Memory (`arm-none-eabi-size -A`, 512 KiB flash / 112 KiB RAM):
+
+| Build | Flash | RAM (static: `.data` + `.bss` + newlib heap + main stack) |
+|---|---|---|
+| debug `-O0` | 77 080 B (75.3 KiB, 14.7 %) | 50 416 B (49.2 KiB, 44.0 %) |
+| release `-Os` | 47 152 B (46.0 KiB, 9.0 %) | 50 376 B (49.2 KiB, 43.9 %) |
+
+Compared with commit `8700de5` (16 KiB heap, one port): +5.6 KB static RAM (data queue 2 KiB,
+data TX stack 2 KiB, start task stack 1 KiB, TCBs and queue control blocks).
+
+Regeneration test: regeneration after the change leaves the working tree byte-identical; debug
+and release ELFs rebuild bit-identical. Build: 0 warnings in both configurations.

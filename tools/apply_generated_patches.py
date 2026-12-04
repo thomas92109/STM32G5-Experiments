@@ -21,44 +21,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-PATCHES = [
-    {
-        "id": "usb-log-cdc-forward",
-        "file": "generated/middleware/mx_usbx_device_cdc_acm.c",
-        "reason": "CubeMX2 1.2.0 generates usbd_cdc_acm_activate/deactivate as non-weak "
-                  "stubs; forward them to app/Src/usb_log.c (approved 2026-11-30).",
-        "pristine_sha256": "6dd57a113b7536d5ecbe2c82ae32d753ebdc0445a51ec691c8c27078f21ac70c",
-        "patched_sha256": "4af216f6e41299b5f6fd1fb97ff04d92b77855d7ed0795b813e476f363fdfb73",
-        "edits": [
-            (
-                '#include "mx_usbx_device_cdc_acm.h"\n',
-                '#include "mx_usbx_device_cdc_acm.h"\n'
-                '#include "usb_log_cdc_hooks.h" /* PATCH usb-log-cdc-forward: see tools/apply_generated_patches.py */\n',
-            ),
-            (
-                "VOID usbd_cdc_acm_activate(VOID *cdc_acm_instance)\n"
-                "{\n"
-                "  UX_PARAMETER_NOT_USED(cdc_acm_instance);\n",
-                "VOID usbd_cdc_acm_activate(VOID *cdc_acm_instance)\n"
-                "{\n"
-                "  usb_log_cdc_activated(cdc_acm_instance); /* PATCH usb-log-cdc-forward */\n",
-            ),
-            (
-                "VOID usbd_cdc_acm_deactivate(VOID *cdc_acm_instance)\n"
-                "{\n"
-                "  UX_PARAMETER_NOT_USED(cdc_acm_instance);\n",
-                "VOID usbd_cdc_acm_deactivate(VOID *cdc_acm_instance)\n"
-                "{\n"
-                "  usb_log_cdc_deactivated(cdc_acm_instance); /* PATCH usb-log-cdc-forward */\n",
-            ),
-        ],
-    },
-]
+# No patch is active. The former "usb-log-cdc-forward" patch (generated
+# mx_usbx_device_cdc_acm.c, pristine sha256 6dd57a11...c70c) was retired on 2026-12-03:
+# the USBX device initialization is now app-owned (app/Src/usb_device.c, CubeMX2 USBX
+# usbx_device_generate_init_code = false) and registers its own CDC ACM callbacks, so the
+# generated callbacks are unused and stay pristine. Keep the mechanism for future patches.
+PATCHES = []
 
 
-# Hand edits in CubeMX2 "RTE" / "project_file" files. CubeMX2 keeps a hand-edited file only
-# while its generated content is unchanged; otherwise it overwrites it (keeping <file>_bckp).
-# These checks make such a silent loss visible (exit 2). Documented in docs/MANUAL_STEPS.md.
+# Hand edits in CubeMX2 "RTE" / "project_file" files, and generated settings the application
+# depends on. CubeMX2 keeps a hand-edited file only while its generated content is unchanged;
+# otherwise it overwrites it (keeping <file>_bckp). These checks make a silent loss or a changed
+# configuration visible (exit 2). Documented in docs/MANUAL_STEPS.md.
 REQUIRED_CONTENT = [
     {
         "id": "newlib-heap-size",
@@ -77,6 +51,20 @@ REQUIRED_CONTENT = [
         "file": "CMakeLists.txt",
         "text": "app/Src/usb_log.c",
         "reason": "application sources in the target_sources user stub",
+    },
+    {
+        "id": "app-usb-device-source",
+        "file": "CMakeLists.txt",
+        "text": "app/Src/usb_device.c",
+        "reason": "app-owned USBX device initialization (two CDC ACM ports)",
+    },
+    {
+        "id": "pma-bdt-reservation",
+        "file": "generated/hal/mx_usb_drd_fs.c",
+        "text": "HAL_PCD_PMAConfig(&hUSB_DRD_FS_PCD, 0x7, HAL_PCD_SNG_BUF, 0x20);",
+        "reason": "CubeMX2 pma_settings[0] = EP7 OUT, 32 B: reserves PMA 0x20-0x3F for the buffer "
+                  "descriptor table of EP4..EP7 (EP4 is used by the second CDC ACM port); every real "
+                  "buffer must start at 0x40 or above (docs/MANUAL_STEPS.md)",
     },
 ]
 

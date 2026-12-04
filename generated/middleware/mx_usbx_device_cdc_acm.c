@@ -17,7 +17,6 @@
 
 /* Includes ------------------------------------------------------------------*/
 #include "mx_usbx_device_cdc_acm.h"
-#include "usb_log_cdc_hooks.h" /* PATCH usb-log-cdc-forward: see tools/apply_generated_patches.py */
 /* Private typedef -----------------------------------------------------------*/
 /* Private define ------------------------------------------------------------*/
 /* Private macro -------------------------------------------------------------*/
@@ -32,7 +31,7 @@
   */
 VOID usbd_cdc_acm_activate(VOID *cdc_acm_instance)
 {
-  usb_log_cdc_activated(cdc_acm_instance); /* PATCH usb-log-cdc-forward */
+  UX_PARAMETER_NOT_USED(cdc_acm_instance);
 
   return;
 }
@@ -45,7 +44,7 @@ VOID usbd_cdc_acm_activate(VOID *cdc_acm_instance)
   */
 VOID usbd_cdc_acm_deactivate(VOID *cdc_acm_instance)
 {
-  usb_log_cdc_deactivated(cdc_acm_instance); /* PATCH usb-log-cdc-forward */
+  UX_PARAMETER_NOT_USED(cdc_acm_instance);
 
   return;
 }

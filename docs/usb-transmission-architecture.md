@@ -43,17 +43,27 @@ tasks meanwhile. No polling loop in the transfer path. Critical sections are sho
 
 ## 3. Design
 
+Since 2026-12-03 the device has **two CDC ACM functions** with the same design applied per port
+(`usb_log_port_t`): debug log port (interfaces 0/1, endpoints 0x81/0x01/0x82) and data port
+(interfaces 2/3, endpoints 0x83/0x03/0x84). Each port has its own queue, TX task, instance pointer,
+DTR gate, counters and latched fault; only the newlib formatting mutex is shared. The USBX device
+initialization is app-owned (`app/Src/usb_device.c`, [MANUAL_STEPS.md](MANUAL_STEPS.md)).
+
 ```
-app tasks ──usb_log_printf()/usb_log_write()──► static queue 32 × 128 B ──► usb_log TX task (prio 1)
-   (never wait for space or USB;                 (xQueueSend(..., 0),        └ ux_device_class_cdc_acm_write()
-    vsnprintf under a short mutex)                drop + count when full)       100 ms timeout, DTR gated
-USB ISR ── usbd_cdc_acm_(de)activate() ──patch──► usb_log_cdc_(de)activated(): instance pointer under lock
-heartbeat task (prio 3) ── LED 500 ms (xTaskDelayUntil), diagnostics every 5 s via usb_log
+app tasks ──usb_log_printf()──────────────────► debug queue 16 × 256 B ──► usb_log_tx  (prio 1) ─┐
+app tasks ──usb_log_port_printf(DATA, …)──────► data queue   8 × 256 B ──► usb_data_tx (prio 1) ─┤
+   (never wait for space or USB;                 (xQueueSend(..., 0),        ux_device_class_cdc_acm_write()
+    vsnprintf under one shared mutex)             drop + count when full)    on that port's instance,
+                                                                             100 ms timeout, DTR gated
+USB ISR ── CDC ACM activate/deactivate (callbacks registered per port in usb_device.c)
+        ──► usb_log_port_cdc_(de)activated(port, …): instance pointer under lock
+heartbeat task (prio 3) ── LED 500 ms, debug diagnostics every 5 s, data-port test line every 1 s
 ```
 
 | Item | Value |
 |---|---|
-| Queue | 32 messages × 128 B (1 B length + 127 B text), static (`xQueueCreateStatic`), 4 KiB |
+| Queue | debug 16 × 256 B (4 KiB), data 8 × 256 B (2 KiB); 1 B length + 255 B text, static (`xQueueCreateStatic`) |
+| Cut messages | longer than 255 B: cut, `truncated` counted; a format ending in CR LF keeps its CR LF |
 | Submission | `xQueueSend(…, 0)` — never waits; full queue → `dropped_queue_full`; ISR context → `dropped_invalid` |
 | Formatting | `vsnprintf()` into a caller-local buffer under a static FreeRTOS mutex; truncation counted; `%f %e %g` supported (`-u _printf_float`, newlib heap 4 KiB, KNOWN_ISSUES #6) |
 | TX task | priority 1 (lowest application priority), static stack 512 words, blocks on `xQueueReceive(portMAX_DELAY)` |
@@ -71,10 +81,10 @@ heartbeat task (prio 3) ── LED 500 ms (xTaskDelayUntil), diagnostics every 5
 | EXTI13 IRQ (button) | NVIC 10 | not used by the application yet |
 | TIM6 IRQ (HAL tick) | NVIC 15 | no FreeRTOS calls |
 | SysTick / PendSV | NVIC 15 | FreeRTOS kernel |
-| USBX device app thread | task 10 | generated; initializes the DCD, then suspends itself |
 | heartbeat | task 3 | |
+| usb_start | task 2 | `app/Src/usb_device.c`: `ux_dcd_stm32_initialize()`, then deletes itself (replaces the generated USBX device thread, task 10) |
 | FreeRTOS timer task | task 2 | |
-| usb_log TX | task 1 | |
+| usb_log_tx, usb_data_tx | task 1 | one TX task per CDC ACM port |
 | idle | task 0 | |
 
 ## 4. Hardware acceptance tests (to run after authorization to program the board)
@@ -91,6 +101,15 @@ heartbeat task (prio 3) ── LED 500 ms (xTaskDelayUntil), diagnostics every 5
 6. Errata 2.18.1: DWT cycle count from CTR entry to `USB_DRD_ReadPMA()` in the release build.
 7. Float formatting: log `%f`/`%e`/`%g` of `1e300`, `-1e-300`, `5e-324`, `NAN`, `INFINITY`, `0.1`
    from two tasks concurrently; verify output and that the heartbeat's `libc=` stays well below 4096.
+8. Dual CDC enumeration: two COM ports appear (interfaces 0/1 and 2/3); the debug port shows the
+   heartbeat diagnostics, the data port shows `test seq=<n> t=<ms>` once per second with no gaps;
+   `data … act=1` on the debug port. Closing the data port raises only the data port's `nr`.
+9. Port independence: stall the data port (open, never read) until it latches `fault=1`; the debug
+   port keeps logging and the heartbeat keeps `miss=0`. Repeat with the debug port stalled (read the
+   data port's counters with the debugger).
+10. Resources: after enumeration, the heartbeat `rtos=` minimum-ever-free (FreeRTOS heap) and the
+    USBX pool (debugger: `_ux_system->ux_system_memory_byte_pool[0]->ux_byte_pool_available`,
+    pool 10 240 B) leave headroom.
 
 ## 5. Hardware test results
 

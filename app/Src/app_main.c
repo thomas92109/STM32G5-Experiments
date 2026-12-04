@@ -2,21 +2,24 @@
   * @file    app_main.c
   * @brief   Application start-up: tasks, USBX, FreeRTOS scheduler.
   *
-  * Sequence (as in ST example usbx_device_cdc_acm_uart_freertos):
-  *   main() -> mx_system_init() [generated] -> post_system_init_hook() [clock_recovery.c]
-  *   -> app_main(): usb_log + heartbeat tasks, app_usbx_init() [generated: USBX memory,
-  *      device stack, CDC ACM class, device thread], vTaskStartScheduler().
-  * The USB peripheral is started (HAL_PCD_Start) by the generated USBX device thread
-  * once the scheduler runs.
+  * Sequence:
+  *   main() -> mx_system_init() [generated, incl. USB_DRD_FS PCD + PMA table]
+  *   -> post_system_init_hook() [clock_recovery.c]
+  *   -> app_main(): usb_log (two ports) + heartbeat tasks, usb_device_init() [app-owned:
+  *      USBX memory, descriptors, device stack, two CDC ACM classes, start task],
+  *      vTaskStartScheduler().
+  * The USB peripheral is started (HAL_PCD_Start) by the usb_device start task once the
+  * scheduler runs. The generated app_usbx_init() is not used (docs/MANUAL_STEPS.md).
   */
 #include "app_main.h"
 
 #include "FreeRTOS.h"
 #include "task.h"
 
+#include "stm32_hal.h"
 #include "mx_gpio_default.h"
-#include "mx_usbx_app.h"
 #include "heartbeat.h"
+#include "usb_device.h"
 #include "usb_log.h"
 
 /* Start-up failure before or instead of the scheduler: fast LED blink forever.
@@ -39,7 +42,7 @@ void app_main(void)
     app_startup_failed();
   }
 
-  if (app_usbx_init() != UX_SUCCESS)
+  if (!usb_device_init())
   {
     app_startup_failed();
   }
