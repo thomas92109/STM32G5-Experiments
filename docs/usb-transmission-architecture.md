@@ -158,3 +158,31 @@ script with DTR asserted.
 - USBX pool (debugger): 9 816 B usable, 5 040 B free → 4 776 B used (49 %).
 - Minimum free stack: heartbeat 624 of 1 536 B, usb_log_tx 1 420 of 2 048 B, usb_data_tx 1 416 of
   2 048 B, usb_start 756 of 1 024 B. `g_stack_overflow.count` = 0, `g_usb_device_start_status` = 0.
+
+### Tests 9 and 3, port independence and cable disconnect (2026-12-04)
+
+Same image (`365051B8…2BD224`), MCU reset between tests, counters read with the debugger.
+
+- **Test 9a, data port stalled (PASSED):** COM5 open with DTR, never read; COM4 read. After
+  507 lines (12 292 B waiting in the host buffer, about 8.5 min at 1 line/s) the data port timed
+  out once and latched its fault (`data … to=1 fault=1`, later lines counted in `flt`). The debug
+  port delivered all 103 diagnostic blocks at 5 s spacing (no gap > 5.3 s), `to=0 fault=0`.
+  Heartbeat `miss=0 late=0ms` throughout, FreeRTOS heap 15 400 B free, stack margins unchanged.
+- **Test 9b, debug port stalled (PASSED):** COM4 open with DTR, never read (12 321 B waiting);
+  COM5 read for 6 min: `test seq=4…364`, 361 lines, no gap, no spacing > 1.3 s. Debugger: debug
+  port `timeouts=1 fault=true dropped_fault=165`; data port `timeouts=0 fault=false sent=361`;
+  heartbeat 750 ticks, `missed=0 max_late_ms=0`.
+- **Test 3, cable (CN13) unplugged and replugged during transmission (no crash, both ports
+  fault):** four unplugs in total over two runs. Every time: no crash, no reset (heartbeat ticks
+  continuous, `missed=0`, `max_late_ms=0`), `g_stack_overflow.count=0`, re-enumeration as COM4/COM5
+  with one deactivation + one activation per port per cycle, no leak (USBX pool 5 040 B free and
+  FreeRTOS heap minimum 15 400 B, identical before and after). But both ports latched their fault
+  at the first unplug (`timeouts=1`, `tx_errors=0`): the device does not detect the unplug as a
+  disconnect (no VBUS sensing), so the write in flight times out after 100 ms and the timeout
+  policy disables the port until MCU reset (KNOWN_ISSUES #2, #9).
+- **Test 3b, cable unplugged and replugged with both ports closed (PASSED):** no transfer in
+  flight, so no timeout: `fault=false` on both ports, one deactivation + one activation each; after
+  reopening, both ports delivered (`test seq=41…52` without gap, diagnostics every 5 s).
+- Memory leak check over all runs: USBX pool free 5 040 B and FreeRTOS heap 15 400 B / minimum
+  15 400 B never changed. Minimum free stack: heartbeat 624 B, usb_log_tx 1 388 B, usb_data_tx
+  1 416 B (of 2 048 B), usb_start 756 B (of 1 024 B).

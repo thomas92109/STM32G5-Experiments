@@ -144,3 +144,10 @@ nondeterministic content was observed; an unchanged regeneration produces no dif
 
 Unauthenticated loopback HTTP endpoint with `evaluate_expression` / `start_debugging`; keep
 `debugmcp.bindHost` on loopback. Its tools count as target access (AGENTS.md §5).
+
+**#9 hardware result (2026-12-04).** Unplugging the USB cable while a port is transmitting latches
+the write-timeout fault on that port (both ports in practice), because the device sees no
+disconnect, only a missing host, until the 100 ms timeout. Logging on that port then stays off
+until MCU reset. With no transfer in flight (ports closed) an unplug is harmless. The firmware
+does not crash, reset or leak memory in either case. Fixing this needs the resynchronization
+of #2 (or a USBX device-stack restart), not just VBUS detection.
