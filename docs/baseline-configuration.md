@@ -352,8 +352,9 @@ FreeRTOS heap: the generated USBX device thread (1024 words + TCB, about 4.2 KB)
 created; the second CDC ACM instance adds 3 endpoint semaphores and its class mutexes
 (estimate < 0.5 KB). Measure with the heartbeat `rtos=` field.
 
-Tasks (static): heartbeat 3 (384 words), usb_start 2 (256 words, deletes itself after
-`ux_dcd_stm32_initialize()`), usb_log_tx 1 (512 words), usb_data_tx 1 (512 words).
+Tasks (static): heartbeat 3 (384 words), usb_mgr 2 (256 words; starts the controller, then
+handles USB subsystem recovery, usb-transmission-architecture.md §6; was the one-shot usb_start
+task), usb_log_tx 1 (512 words), usb_data_tx 1 (512 words).
 
 Memory (`arm-none-eabi-size -A`, 512 KiB flash / 112 KiB RAM):
 

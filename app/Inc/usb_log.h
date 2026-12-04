@@ -56,8 +56,13 @@ typedef struct
   uint32_t activations;        /* CDC ACM activate events                              */
   uint32_t deactivations;      /* CDC ACM deactivate events                            */
   uint32_t last_error;         /* last USBX status code other than UX_SUCCESS          */
-  bool     fault;              /* latched: no USBX write on this port until MCU reset  */
+  uint32_t recoveries;         /* fault cleared by a USB subsystem restart             */
+  bool     fault;              /* latched: no USBX write on this port until the USB
+                                  subsystem is restarted (usb_device) or MCU reset    */
 } usb_log_stats_t;
+
+/** Called from a TX task (task context) right after it latched its port's fault. */
+typedef void (*usb_log_fault_listener_t)(usb_log_port_t port);
 
 /** Create the queues, the format mutex and both TX tasks. Call once before the scheduler starts. */
 bool usb_log_init(void);
@@ -80,6 +85,24 @@ void usb_log_port_get_stats(usb_log_port_t port, usb_log_stats_t *p_stats);
 
 /** Minimum free stack ever of the port's TX task, in bytes (0 if not created). */
 uint32_t usb_log_port_tx_stack_free(usb_log_port_t port);
+
+/* USB subsystem recovery interface (used by usb_device) ---------------------*/
+/** Register the function told about every latched fault (one listener). */
+void usb_log_set_fault_listener(usb_log_fault_listener_t listener);
+
+/** True if the port has latched its timeout fault and its TX task is outside every USBX
+  * call. Once true it stays true until usb_log_port_recovered(): a TX task with a latched
+  * fault never calls USBX again. */
+bool usb_log_port_usbx_quiescent(usb_log_port_t port);
+
+/** USB subsystem restart, step 1: forget the old CDC ACM instance (freed by the teardown).
+  * Call while the USB interrupt is masked, before the device controller is restarted, so a
+  * new activation cannot be overwritten. The fault stays latched. */
+void usb_log_port_detach_instance(usb_log_port_t port);
+
+/** USB subsystem restart, step 2 (after the device controller restarted): clear the latched
+  * fault, so the TX task uses the port again once the host re-activates it. */
+void usb_log_port_recovered(usb_log_port_t port);
 
 /* Debug port (USB_LOG_PORT_DEBUG), unchanged API -----------------------------*/
 bool usb_log_write(const char *text, size_t length);

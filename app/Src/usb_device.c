@@ -11,8 +11,18 @@
   *        library (interfaces 0/1 and 2/3, one IAD each) and build the framework,
   *     4. ux_device_stack_initialize(),
   *     5. register two CDC ACM class instances, each with its own callbacks,
-  *     6. create the start task.
-  *   start task, scheduler running: ux_dcd_stm32_initialize() (HAL_PCD_Start), then exits.
+  *     6. create the manager task.
+  *   manager task, scheduler running: ux_dcd_stm32_initialize() (HAL_PCD_Start), then waits
+  *   for latched write-timeout faults reported by the usb_log TX tasks.
+  *
+  * Recovery (docs/usb-transmission-architecture.md): when EVERY port has latched its
+  * write-timeout fault (both TX tasks are then outside USBX and stay outside), the manager
+  * masks the USB interrupt, tears the device subsystem down (stack disconnect, DCD
+  * uninitialize = HAL_PCD_Stop, class unregister, stack uninitialize: fresh endpoint
+  * semaphores next time), keeps the device detached for 500 ms, reinitializes it, restarts
+  * the controller and clears the faults. A single latched port is left alone. At most
+  * USB_DEVICE_RECOVERY_MAX_ATTEMPTS attempts per incident; the USBX memory pool and the
+  * descriptor framework are kept.
   *
   * The generated app_usbx_init()/app_usbx_device_init() and the generated CDC ACM
   * callbacks are not called; --gc-sections removes them (CubeMX2 USBX
@@ -185,82 +195,313 @@ static UX_SLAVE_CLASS_CDC_ACM_PARAMETER s_cdc_param[USB_LOG_PORT_COUNT] =
   },
 };
 
-/* USBX memory and start task ------------------------------------------------*/
+/* USBX state, manager task and recovery --------------------------------------*/
 /* Pool size from CubeMX2 (USBX core/applicative/usbx_system_stack_size). */
 static __ALIGNED(8) UCHAR s_usbx_pool[APP_DEFAULT_STACK_SIZE];
 
-static StaticTask_t s_start_tcb;
-static StackType_t  s_start_stack[USB_DEVICE_START_TASK_STACK];
+/* Descriptor framework, built once: the ST descriptor library has no unregister, and the
+   framework buffers it returns are static, so every (re)initialization reuses them. */
+static USB_DESCRIPTOR s_desc;
+
+/* Interface sets in port order (interface numbers assigned by the descriptor library). */
+static USB_DEVICE_INTERFACE_HANDLE *const s_port_interface[USB_LOG_PORT_COUNT] =
+{
+  [USB_LOG_PORT_DEBUG] = cdc_acm_interface,
+  [USB_LOG_PORT_DATA]  = s_cdc2_interface,
+};
+
+/* What is currently up, so a teardown after a partial failure undoes exactly that. */
+static bool     s_stack_up;
+static uint32_t s_classes_registered;
+static bool     s_dcd_up;
+
+static StaticTask_t s_mgr_tcb;
+static StackType_t  s_mgr_stack[USB_DEVICE_MGR_TASK_STACK];
+static TaskHandle_t s_mgr_task;
+
+static usb_device_stats_t s_stats;
 
 volatile uint32_t g_usb_device_start_status = 0xFFFFFFFFU;
-volatile uint32_t g_usb_device_start_stack_free;
 
-/* Starts the device controller (HAL_PCD_Start: pull-up on, USB interrupt enabled) once
-   the scheduler runs, as the generated USBX device thread did, then exits. */
-static void usb_device_start_task(void *argument)
+static hal_pcd_handle_t *usb_device_pcd(void)
+{
+  return mx_usb_drd_fs_device_gethandle();
+}
+
+/* Device stack + both CDC ACM class instances (no controller start). */
+static UINT usb_device_stack_start(void)
+{
+  UINT status;
+
+  /* No state-change callback: every USBX call site checks it for NULL. */
+  status = ux_device_stack_initialize(s_desc.device_high_speed.framework,
+                                      s_desc.device_high_speed.framework_length,
+                                      s_desc.device_full_speed.framework,
+                                      s_desc.device_full_speed.framework_length,
+                                      s_desc.string.framework,
+                                      s_desc.string.framework_length,
+                                      s_desc.languageid.framework,
+                                      s_desc.languageid.framework_length,
+                                      UX_NULL);
+  if (status != UX_SUCCESS)
+  {
+    return status;
+  }
+  s_stack_up = true;
+
+  /* Two CDC ACM class instances (UX_MAX_SLAVE_CLASS_DRIVER = 2), configuration 1. */
+  for (uint32_t i = 0U; i < (uint32_t)USB_LOG_PORT_COUNT; i++)
+  {
+    status = ux_device_stack_class_register(_ux_system_slave_class_cdc_acm_name, ux_device_class_cdc_acm_entry,
+                                            1U, s_port_interface[i][0].interface_numbers, &s_cdc_param[i]);
+    if (status != UX_SUCCESS)
+    {
+      return status;
+    }
+    s_classes_registered++;
+  }
+  return UX_SUCCESS;
+}
+
+/* Device controller start: HAL_PCD_Start() (USB interrupts enabled, pull-up on). */
+static UINT usb_device_dcd_start(void)
+{
+  UINT status = ux_dcd_stm32_initialize(0, (ULONG)usb_device_pcd());
+
+  s_dcd_up = (status == UX_SUCCESS);
+  return status;
+}
+
+/* Undo whatever is up, in the reverse order of the start. Caller: USB interrupt masked and
+   no task inside a USBX call. Every step runs even if an earlier one failed; the first
+   error is returned. Public USBX and ST DCD API only (the calls of the generated
+   app_usbx_device_deinit(), plus the disconnect that deactivates the class instances). */
+static UINT usb_device_teardown(void)
+{
+  UINT first_error = UX_SUCCESS;
+  UINT status;
+
+  if (s_stack_up && s_dcd_up)
+  {
+    /* Deactivate both CDC ACM instances (their deactivate callbacks clear the usb_log
+       instance pointers), delete interfaces and endpoints through the DCD. Returns an
+       error when nothing was attached, which is not a failure here. */
+    (void)ux_device_stack_disconnect();
+  }
+  if (s_dcd_up)
+  {
+    /* HAL_PCD_Stop(): USB interrupts off, pull-up off, peripheral in reset; frees the DCD. */
+    status = _ux_dcd_stm32_uninitialize(0, (ULONG)usb_device_pcd());
+    s_dcd_up = false;
+    if ((status != UX_SUCCESS) && (first_error == UX_SUCCESS))
+    {
+      first_error = status;
+    }
+  }
+  while (s_classes_registered > 0U)
+  {
+    /* Unregisters the first matching instance: frees it and deletes its mutexes. */
+    status = ux_device_stack_class_unregister(_ux_system_slave_class_cdc_acm_name,
+                                              ux_device_class_cdc_acm_entry);
+    s_classes_registered--;
+    if ((status != UX_SUCCESS) && (first_error == UX_SUCCESS))
+    {
+      first_error = status;
+    }
+  }
+  if (s_stack_up)
+  {
+    /* Frees the class array, the endpoint pool and buffers and deletes every endpoint
+       transfer semaphore (this clears the stale semaphores of docs/KNOWN_ISSUES.md #2). */
+    status = ux_device_stack_uninitialize();
+    s_stack_up = false;
+    if ((status != UX_SUCCESS) && (first_error == UX_SUCCESS))
+    {
+      first_error = status;
+    }
+  }
+  return first_error;
+}
+
+/* One complete restart. Both TX tasks are outside USBX (checked by the caller). */
+static UINT usb_device_restart_once(uint32_t *p_step)
+{
+  UINT status;
+
+  /* No USB ISR may touch USBX while it is torn down or half initialized. */
+  HAL_CORTEX_NVIC_DisableIRQ(USB_DRD_FS_IRQn);
+
+  *p_step = USB_DEVICE_STEP_TEARDOWN;
+  status = usb_device_teardown();
+  HAL_CORTEX_NVIC_ClearPendingIRQ(USB_DRD_FS_IRQn);
+
+  /* Detached (pull-up off) for USB_DEVICE_RECOVERY_DETACH_MS: the host removes the device
+     and closes its COM ports. Only this task waits. */
+  vTaskDelay(pdMS_TO_TICKS(USB_DEVICE_RECOVERY_DETACH_MS));
+  if (status != UX_SUCCESS)
+  {
+    return status;
+  }
+
+  *p_step = USB_DEVICE_STEP_STACK_START;
+  status = usb_device_stack_start();
+  if (status != UX_SUCCESS)
+  {
+    return status;
+  }
+
+  /* The old instances are gone; forget them before a new activation can arrive. */
+  for (uint32_t i = 0U; i < (uint32_t)USB_LOG_PORT_COUNT; i++)
+  {
+    usb_log_port_detach_instance((usb_log_port_t)i);
+  }
+
+  *p_step = USB_DEVICE_STEP_DCD_START;
+  HAL_CORTEX_NVIC_EnableIRQ(USB_DRD_FS_IRQn);
+  status = usb_device_dcd_start();
+  if (status != UX_SUCCESS)
+  {
+    return status;
+  }
+
+  /* Controller running: let the TX tasks use their ports again (after re-activation). */
+  for (uint32_t i = 0U; i < (uint32_t)USB_LOG_PORT_COUNT; i++)
+  {
+    usb_log_port_recovered((usb_log_port_t)i);
+  }
+  *p_step = USB_DEVICE_STEP_NONE;
+  return UX_SUCCESS;
+}
+
+static bool usb_device_all_ports_quiescent(void)
+{
+  for (uint32_t i = 0U; i < (uint32_t)USB_LOG_PORT_COUNT; i++)
+  {
+    if (!usb_log_port_usbx_quiescent((usb_log_port_t)i))
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
+/* Handles one incident (all ports latched): bounded number of restart attempts. */
+static void usb_device_recover(void)
+{
+  uint32_t step = USB_DEVICE_STEP_NONE;
+  UINT status;
+
+  s_stats.incidents++;
+  for (uint32_t attempt = 1U; attempt <= USB_DEVICE_RECOVERY_MAX_ATTEMPTS; attempt++)
+  {
+    status = usb_device_restart_once(&step);
+    if (status == UX_SUCCESS)
+    {
+      s_stats.recoveries++;
+      s_stats.last_recovery_tick = (uint32_t)xTaskGetTickCount();
+      return;
+    }
+    s_stats.recovery_failures++;
+    s_stats.last_status = (uint32_t)status;
+    s_stats.last_failed_step = step;
+    vTaskDelay(pdMS_TO_TICKS(USB_DEVICE_RECOVERY_RETRY_MS));
+  }
+  /* Bounded retry policy exhausted: leave every port latched until MCU reset. */
+  s_stats.given_up = true;
+}
+
+/* Manager task: starts the device controller once the scheduler runs (as the generated
+   USBX device thread did), then sleeps until a TX task reports a latched fault. Recovers
+   only when every port is latched; a single latched port keeps the per-port behavior. */
+static void usb_device_mgr_task(void *argument)
 {
   (void)argument;
 
-  g_usb_device_start_status = ux_dcd_stm32_initialize(0, (ULONG)mx_usb_drd_fs_device_gethandle());
-  g_usb_device_start_stack_free = (uint32_t)uxTaskGetStackHighWaterMark(NULL) * (uint32_t)sizeof(StackType_t);
-  vTaskDelete(NULL);
+  g_usb_device_start_status = usb_device_dcd_start();
+
+  for (;;)
+  {
+    (void)ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+
+    if (s_stats.given_up || !usb_device_all_ports_quiescent())
+    {
+      continue;
+    }
+    usb_device_recover();
+  }
+}
+
+/* usb_log fault listener (TX task context). */
+static void usb_device_on_port_fault(usb_log_port_t port)
+{
+  (void)port;
+  if (s_mgr_task != NULL)
+  {
+    (void)xTaskNotifyGive(s_mgr_task);
+  }
 }
 
 /* Public API ----------------------------------------------------------------*/
 bool usb_device_init(void)
 {
-  USB_DESCRIPTOR desc;
-  UINT status;
-
   /* 1. PMA layout (HAL_PCD_PMAConfig calls generated from the CubeMX2 pma_settings table). */
-  if (!usb_device_pma_layout_valid(mx_usb_drd_fs_device_gethandle()))
+  if (!usb_device_pma_layout_valid(usb_device_pcd()))
   {
     return false;
   }
 
-  /* 2. USBX memory. */
+  /* 2. USBX memory (kept for the whole firmware lifetime, also across recoveries). */
   if (ux_system_initialize(s_usbx_pool, sizeof(s_usbx_pool), UX_NULL, 0U) != UX_SUCCESS)
   {
     return false;
   }
 
-  /* 3. Descriptors: interfaces 0/1 = debug port, 2/3 = data port. */
-  if ((usb_device_descriptor_register_class(USBD_CLASS_TYPE_CDC_ACM, cdc_acm_interface, UX_NULL)
-       != USBD_DESCRIPTOR_SUCCESS)
-      || (usb_device_descriptor_register_class(USBD_CLASS_TYPE_CDC_ACM, s_cdc2_interface, UX_NULL)
-          != USBD_DESCRIPTOR_SUCCESS)
-      || (usb_device_descriptor_get_framework(&desc) != USBD_DESCRIPTOR_SUCCESS))
+  /* 3. Descriptors: interfaces 0/1 = debug port, 2/3 = data port. Built once. */
+  for (uint32_t i = 0U; i < (uint32_t)USB_LOG_PORT_COUNT; i++)
+  {
+    if (usb_device_descriptor_register_class(USBD_CLASS_TYPE_CDC_ACM, s_port_interface[i], UX_NULL)
+        != USBD_DESCRIPTOR_SUCCESS)
+    {
+      return false;
+    }
+  }
+  if (usb_device_descriptor_get_framework(&s_desc) != USBD_DESCRIPTOR_SUCCESS)
   {
     return false;
   }
 
-  /* 4. Device stack (no state-change callback: every USBX call site checks for NULL). */
-  status = ux_device_stack_initialize(desc.device_high_speed.framework,
-                                      desc.device_high_speed.framework_length,
-                                      desc.device_full_speed.framework,
-                                      desc.device_full_speed.framework_length,
-                                      desc.string.framework,
-                                      desc.string.framework_length,
-                                      desc.languageid.framework,
-                                      desc.languageid.framework_length,
-                                      UX_NULL);
-  if (status != UX_SUCCESS)
+  /* 4./5. Device stack and two CDC ACM class instances. */
+  if (usb_device_stack_start() != UX_SUCCESS)
   {
     return false;
   }
 
-  /* 5. Two CDC ACM class instances (UX_MAX_SLAVE_CLASS_DRIVER = 2), configuration 1. */
-  if ((ux_device_stack_class_register(_ux_system_slave_class_cdc_acm_name, ux_device_class_cdc_acm_entry,
-                                      1U, cdc_acm_interface[0].interface_numbers,
-                                      &s_cdc_param[USB_LOG_PORT_DEBUG]) != UX_SUCCESS)
-      || (ux_device_stack_class_register(_ux_system_slave_class_cdc_acm_name, ux_device_class_cdc_acm_entry,
-                                         1U, s_cdc2_interface[0].interface_numbers,
-                                         &s_cdc_param[USB_LOG_PORT_DATA]) != UX_SUCCESS))
+  /* 6. Manager task (starts the controller) and the fault listener. */
+  s_mgr_task = xTaskCreateStatic(usb_device_mgr_task, "usb_mgr", USB_DEVICE_MGR_TASK_STACK, NULL,
+                                 USB_DEVICE_MGR_TASK_PRIORITY, s_mgr_stack, &s_mgr_tcb);
+  if (s_mgr_task == NULL)
   {
     return false;
   }
+  usb_log_set_fault_listener(usb_device_on_port_fault);
+  return true;
+}
 
-  /* 6. Start task. */
-  return xTaskCreateStatic(usb_device_start_task, "usb_start", USB_DEVICE_START_TASK_STACK, NULL,
-                           USB_DEVICE_START_TASK_PRIORITY, s_start_stack, &s_start_tcb) != NULL;
+void usb_device_get_stats(usb_device_stats_t *p_stats)
+{
+  if (p_stats != NULL)
+  {
+    taskENTER_CRITICAL();
+    *p_stats = s_stats;
+    taskEXIT_CRITICAL();
+  }
+}
+
+uint32_t usb_device_mgr_stack_free(void)
+{
+  if (s_mgr_task == NULL)
+  {
+    return 0U;
+  }
+  return (uint32_t)uxTaskGetStackHighWaterMark(s_mgr_task) * (uint32_t)sizeof(StackType_t);
 }

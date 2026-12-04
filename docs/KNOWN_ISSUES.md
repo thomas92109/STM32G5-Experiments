@@ -7,7 +7,7 @@ production use of this implementation; **E** = acceptable for this controlled Nu
 | # | Issue | Severity | Status |
 |---|---|---|---|
 | 1 | USBX CDC ACM write: disconnect race inside `ux_device_class_cdc_acm_write()` | **P** | open, mitigated partially |
-| 2 | USBX/STM32 DCD cannot resynchronize an IN endpoint after a write timeout | **P** | workaround: latched fault |
+| 2 | USBX/STM32 DCD cannot resynchronize an IN endpoint after a write timeout | **P** | workaround: latched fault per port; automatic USBX device-subsystem restart when every port is latched (2026-12-04) |
 | 3 | Host-halted IN endpoint: USBX waits without timeout | E | open (TX task only) |
 | 4 | USB errata ES0656 §2.18.1: HAL2 RX-count delay likely shorter than 800 ns | **P** | needs hardware measurement |
 | 5 | Board manual UM3659 not retrieved: VCP solder bridges, Type-C CC/VBUS, HSE fit unverified | E | open |
@@ -151,3 +151,9 @@ disconnect, only a missing host, until the 100 ms timeout. Logging on that port 
 until MCU reset. With no transfer in flight (ports closed) an unplug is harmless. The firmware
 does not crash, reset or leak memory in either case. Fixing this needs the resynchronization
 of #2 (or a USBX device-stack restart), not just VBUS detection.
+
+**#2/#9 update (2026-12-04).** Automatic recovery: when every port has latched its write-timeout
+fault, the USBX device subsystem is restarted (usb-transmission-architecture.md §6); this
+covers the cable pull during transmission (5 of 5 recoveries on hardware). A single latched
+port still needs the other port to latch too, or an MCU reset: e.g. a cable pull while only one
+port is transmitting, or a reconnect before the idle port's next write.

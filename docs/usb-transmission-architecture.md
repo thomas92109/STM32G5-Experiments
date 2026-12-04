@@ -186,3 +186,51 @@ Same image (`365051B8…2BD224`), MCU reset between tests, counters read with th
 - Memory leak check over all runs: USBX pool free 5 040 B and FreeRTOS heap 15 400 B / minimum
   15 400 B never changed. Minimum free stack: heartbeat 624 B, usb_log_tx 1 388 B, usb_data_tx
   1 416 B (of 2 048 B), usb_start 756 B (of 1 024 B).
+
+## 6. USB subsystem recovery (2026-12-04)
+
+A write timeout still latches a fault on that port only (KNOWN_ISSUES #2). When **every** port
+has latched its fault, the `usb_mgr` task (`app/Src/usb_device.c`, the former one-shot start
+task, same 256-word stack, priority 2) restarts the complete USBX device subsystem without an
+MCU reset. Normal COM port closure never latches a fault (DTR gate: no write), so it never
+triggers a restart.
+
+- **Trigger:** a TX task that latches its fault calls the usb_log fault listener, which notifies
+  `usb_mgr` (`xTaskNotifyGive`). `usb_mgr` acts only if `usb_log_port_usbx_quiescent()` is true
+  for every port: fault latched and the TX task outside USBX. The TX task clears its
+  `in_usbx` flag before it latches the fault and never enters USBX while the fault is latched,
+  so both TX tasks stay out of USBX for the whole restart.
+- **Teardown** (USB interrupt masked in the NVIC): `ux_device_stack_disconnect()` (deactivates both
+  CDC ACM instances, deletes interfaces and endpoints), `_ux_dcd_stm32_uninitialize()`
+  (`HAL_PCD_Stop`: interrupts off, pull-up off, peripheral reset; frees the DCD),
+  `ux_device_stack_class_unregister()` ×2, `ux_device_stack_uninitialize()` (frees the endpoint
+  pool and buffers, **deletes every endpoint transfer semaphore**: the stale semaphore of #2 is
+  gone). Pending USB interrupt cleared.
+- **Detach:** 500 ms with the pull-up off; the host removes the device and its COM ports.
+- **Restart:** `ux_device_stack_initialize()` with the descriptor framework kept from the first
+  start (the ST descriptor library has no unregister), two class registrations, forget the old
+  instance pointers, unmask the USB interrupt, `ux_dcd_stm32_initialize()` (`HAL_PCD_Start`),
+  then clear both faults. The USBX memory pool, the PCD handle and its PMA table are kept.
+- **Bounded retries:** 3 attempts per incident, 1 s apart; then `given_up`, every port stays
+  latched until MCU reset. State flags make a teardown after a partial failure undo exactly
+  what is up.
+- **Counters:** debug-port line `usb inc=<incidents> rec=<recoveries> rfail=<failed attempts>
+  step=<failed step> last=<USBX status> gaveup=<0|1>`; per port `rec=` in the `log` and `data`
+  lines; `usb_mgr` minimum free stack in the `stk` line.
+- Only public USBX and ST DCD API (the calls of the generated `app_usbx_device_deinit()` plus
+  `ux_device_stack_disconnect()`), no generated-code change, no new allocation.
+
+### Recovery hardware tests: PASSED (2026-12-04)
+
+Debug image `D841F3DE…651665` (recovery firmware), counters from the debug port and the debugger.
+
+| Test | Result |
+|---|---|
+| Cable (CN13) unplugged about 10 s during transmission on both ports, replugged, **5 consecutive cycles** | `usb inc=5 rec=5 rfail=0 gaveup=0`; per port `to=5 fault=0 rec=5 act=6 deact=5`. After every cycle both COM ports re-enumerated (COM4/COM5), were reopened by the host script and delivered again; the data port resumed with consecutive sequence numbers. |
+| Only the debug port stalled (open, never read) for 6 min | No restart: incidents stayed 5; debug port latched (`timeouts` 5 → 6, `fault=true`); data port `seq=580…940`, 361 lines, no gap, never removed. |
+| Heartbeat | 97 diagnostic blocks during the cable cycles, all `miss=0 late=0ms`; `t` monotonic (no reset); debugger `missed=0 max_late_ms=0` |
+| Resources | FreeRTOS heap `15408/15408` (free/minimum) in every block; USBX pool 5 040 B free before and after the 5 restarts and the stall test (no leak); `g_stack_overflow.count=0` |
+| Minimum free stack | heartbeat 576 B, usb_log_tx 1 380 B, usb_data_tx 1 408 B (of 2 048), usb_mgr 520 B of 1 024 (744 before the first restart, unchanged by restarts 2–5) |
+
+Not covered: a host that keeps a port open but stops reading on both ports at the same time
+(restart while the cable stays connected); behavior is expected to match the cable case.

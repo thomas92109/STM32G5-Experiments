@@ -38,11 +38,11 @@ static void heartbeat_log_diagnostics(void)
                        (unsigned int)xPortGetMinimumEverFreeHeapSize(),
                        (unsigned int)usb_log_newlib_heap_used());
 
-  (void)usb_log_printf("log sub=%lu sent=%lu part=%lu to=%lu err=%lu last=0x%lx fault=%u\r\n",
+  (void)usb_log_printf("log sub=%lu sent=%lu part=%lu to=%lu err=%lu last=0x%lx fault=%u rec=%lu\r\n",
                        (unsigned long)log.submitted, (unsigned long)log.sent,
                        (unsigned long)log.partial, (unsigned long)log.timeouts,
                        (unsigned long)log.tx_errors, (unsigned long)log.last_error,
-                       (unsigned int)log.fault);
+                       (unsigned int)log.fault, (unsigned long)log.recoveries);
 
   (void)usb_log_printf("drop q=%lu nr=%lu flt=%lu inv=%lu trunc=%lu act=%lu deact=%lu\r\n",
                        (unsigned long)log.dropped_queue_full, (unsigned long)log.dropped_not_ready,
@@ -52,22 +52,30 @@ static void heartbeat_log_diagnostics(void)
 
   /* Minimum free stack ever per application task, bytes (uxTaskGetStackHighWaterMark).
      configCHECK_FOR_STACK_OVERFLOW = 2 halts in app_stack_overflow_hook() on overflow. */
-  (void)usb_log_printf("stk hb=%lu log_tx=%lu data_tx=%lu usb_start=%lu\r\n",
+  (void)usb_log_printf("stk hb=%lu log_tx=%lu data_tx=%lu usb_mgr=%lu\r\n",
                        (unsigned long)((uint32_t)uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t)),
                        (unsigned long)usb_log_port_tx_stack_free(USB_LOG_PORT_DEBUG),
                        (unsigned long)usb_log_port_tx_stack_free(USB_LOG_PORT_DATA),
-                       (unsigned long)g_usb_device_start_stack_free);
+                       (unsigned long)usb_device_mgr_stack_free());
+
+  /* USB subsystem recovery (usb_device.c). */
+  usb_device_stats_t usb;
+  usb_device_get_stats(&usb);
+  (void)usb_log_printf("usb inc=%lu rec=%lu rfail=%lu step=%lu last=0x%lx gaveup=%u\r\n",
+                       (unsigned long)usb.incidents, (unsigned long)usb.recoveries,
+                       (unsigned long)usb.recovery_failures, (unsigned long)usb.last_failed_step,
+                       (unsigned long)usb.last_status, (unsigned int)usb.given_up);
 
   /* Second CDC ACM port (data), reported on the debug port. */
   usb_log_port_get_stats(USB_LOG_PORT_DATA, &log);
   (void)usb_log_printf("data sub=%lu sent=%lu to=%lu err=%lu last=0x%lx fault=%u q=%lu nr=%lu "
-                       "flt=%lu act=%lu deact=%lu\r\n",
+                       "flt=%lu act=%lu deact=%lu rec=%lu\r\n",
                        (unsigned long)log.submitted, (unsigned long)log.sent,
                        (unsigned long)log.timeouts, (unsigned long)log.tx_errors,
                        (unsigned long)log.last_error, (unsigned int)log.fault,
                        (unsigned long)log.dropped_queue_full, (unsigned long)log.dropped_not_ready,
                        (unsigned long)log.dropped_fault, (unsigned long)log.activations,
-                       (unsigned long)log.deactivations);
+                       (unsigned long)log.deactivations, (unsigned long)log.recoveries);
 }
 
 /* Test traffic for the second CDC ACM port until real measurement data exists. */

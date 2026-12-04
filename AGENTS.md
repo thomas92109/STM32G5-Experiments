@@ -301,9 +301,13 @@ Pitfalls of the installed stack (must be handled by the logging design):
   transfer semaphore with no waiter (completion or `IOCTL_ABORT_PIPE`); the
   semaphores live for the whole stack lifetime, so neither abort nor reconnection
   resynchronizes the endpoint (upstream eclipse-threadx/usbx#165, unfixed).
-  **Policy: a write timeout latches a fault on that port until MCU reset** (temporary
-  workaround, [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md)). Transfer semaphores are
-  per endpoint and the write mutex per CDC ACM instance, so the other port keeps working.
+  **Policy: a write timeout latches a fault on that port** (temporary workaround,
+  [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md)). Transfer semaphores are per endpoint and
+  the write mutex per CDC ACM instance, so the other port keeps working. When **every**
+  port has latched its fault, `app/Src/usb_device.c` restarts the complete USBX device
+  subsystem (public USBX/ST DCD API only, USB interrupt masked, 500 ms detach, bounded
+  retries) and clears the faults; a single latched port stays latched until then or
+  until MCU reset. Never call USBX from a TX task whose port fault is latched.
 - A host-halted IN endpoint makes the writer loop on `vTaskDelay(100 ms)` with no
   timeout; only the dedicated TX task may ever call the write API.
 - `ux_device_class_cdc_acm_write()` checks the device state before dereferencing

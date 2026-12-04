@@ -16,9 +16,11 @@
   *  - A write timeout latches a fault for that port only: the installed STM32 DCD does
   *    not abort the timed-out transfer and USBX later signals its semaphore with no
   *    waiter (upstream eclipse-threadx/usbx#165), so the endpoint cannot be
-  *    resynchronized with the public API. No further USBX write is issued on that port
-  *    until MCU reset. Transfer semaphores are per endpoint and the write mutex per CDC
-  *    instance, so the other port keeps working.
+  *    resynchronized with the public API. No further USBX call is made on that port
+  *    until usb_device restarts the whole USB subsystem (only when both ports are
+  *    latched, see usb_device.c) and calls usb_log_port_recovered(). Transfer semaphores
+  *    are per endpoint and the write mutex per CDC instance, so the other port keeps
+  *    working meanwhile.
   *  - Formatting (newlib vsnprintf) is shared by both ports and serialized by one mutex.
   */
 #include "usb_log.h"
@@ -71,6 +73,10 @@ typedef struct
   StaticTask_t            tx_tcb;
   StackType_t             tx_stack[USB_LOG_TX_TASK_STACK];
   TaskHandle_t            tx_task;
+  /* True while the TX task is inside a USBX call (instance ioctls or write). Set only
+     after the fault check, cleared before the fault is latched (atomic accesses), so a
+     port with a latched fault is outside USBX and never enters it again. */
+  bool                    in_usbx;
   /* Active CDC ACM instance, NULL while not configured. Written from the CDC hooks
      (USB ISR context), read by the TX task inside a critical section. */
   UX_SLAVE_CLASS_CDC_ACM *cdc;
@@ -87,6 +93,9 @@ static const usb_log_port_cfg_t s_port_cfg[USB_LOG_PORT_COUNT] =
 };
 
 static usb_log_port_ctx_t s_ports[USB_LOG_PORT_COUNT];
+
+/* Told about every latched fault (usb_device recovery manager). */
+static volatile usb_log_fault_listener_t s_fault_listener;
 
 /* Shared newlib formatting lock. */
 static StaticSemaphore_t s_fmt_mutex_ctrl;
@@ -163,6 +172,8 @@ static void usb_log_tx_task(void *argument)
       continue;
     }
 
+    __atomic_store_n(&p->in_usbx, true, __ATOMIC_SEQ_CST);
+
     /* Snapshot the instance and prepare the transfer with the USB interrupt masked,
        so a concurrent deactivation cannot invalidate the instance during these
        non-blocking ioctl calls (plain field accesses inside USBX). */
@@ -188,6 +199,7 @@ static void usb_log_tx_task(void *argument)
     }
     if (!host_ready)
     {
+      __atomic_store_n(&p->in_usbx, false, __ATOMIC_SEQ_CST);
       STAT_INC(p, dropped_not_ready);
       continue;
     }
@@ -196,6 +208,7 @@ static void usb_log_tx_task(void *argument)
        (plus the documented halted-endpoint case, see docs/KNOWN_ISSUES.md).
        The text is copied into the USBX endpoint buffer; msg may be reused afterwards. */
     status = ux_device_class_cdc_acm_write(cdc, (UCHAR *)msg.text, msg.length, &actual_length);
+    __atomic_store_n(&p->in_usbx, false, __ATOMIC_SEQ_CST);
 
     if (status == UX_SUCCESS)
     {
@@ -211,10 +224,19 @@ static void usb_log_tx_task(void *argument)
     }
     else if (status == UX_SEMAPHORE_ERROR)
     {
-      /* Transfer timeout: the endpoint is no longer synchronized. Latch the fault. */
+      /* Transfer timeout: the endpoint is no longer synchronized. Latch the fault (this
+         task is already outside USBX) and tell the recovery manager. */
+      usb_log_fault_listener_t listener;
+
       STAT_INC(p, timeouts);
       __atomic_store_n(&p->stats.last_error, (uint32_t)status, __ATOMIC_RELAXED);
-      __atomic_store_n(&p->stats.fault, true, __ATOMIC_RELAXED);
+      __atomic_store_n(&p->stats.fault, true, __ATOMIC_SEQ_CST);
+
+      listener = s_fault_listener;
+      if (listener != NULL)
+      {
+        listener((usb_log_port_t)(p - s_ports));
+      }
     }
     else
     {
@@ -364,6 +386,46 @@ uint32_t usb_log_port_tx_stack_free(usb_log_port_t port)
     return 0U;
   }
   return (uint32_t)uxTaskGetStackHighWaterMark(p->tx_task) * (uint32_t)sizeof(StackType_t);
+}
+
+/* USB subsystem recovery interface ------------------------------------------------*/
+void usb_log_set_fault_listener(usb_log_fault_listener_t listener)
+{
+  s_fault_listener = listener;
+}
+
+bool usb_log_port_usbx_quiescent(usb_log_port_t port)
+{
+  usb_log_port_ctx_t *p = usb_log_ctx(port);
+
+  /* Fault first: the TX task clears in_usbx before it latches the fault. */
+  return (p != NULL) && __atomic_load_n(&p->stats.fault, __ATOMIC_SEQ_CST)
+         && !__atomic_load_n(&p->in_usbx, __ATOMIC_SEQ_CST);
+}
+
+void usb_log_port_detach_instance(usb_log_port_t port)
+{
+  usb_log_port_ctx_t *p = usb_log_ctx(port);
+
+  if (p != NULL)
+  {
+    UBaseType_t saved = usb_log_lock();
+    p->cdc = UX_NULL;   /* the old instance was freed by the USBX teardown */
+    usb_log_unlock(saved);
+  }
+}
+
+void usb_log_port_recovered(usb_log_port_t port)
+{
+  usb_log_port_ctx_t *p = usb_log_ctx(port);
+
+  if (p != NULL)
+  {
+    UBaseType_t saved = usb_log_lock();
+    __atomic_store_n(&p->stats.fault, false, __ATOMIC_SEQ_CST);
+    p->stats.recoveries++;
+    usb_log_unlock(saved);
+  }
 }
 
 /* Debug port API (unchanged) --------------------------------------------------*/
