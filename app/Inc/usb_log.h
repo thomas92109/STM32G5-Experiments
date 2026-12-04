@@ -78,6 +78,9 @@ bool usb_log_port_vprintf(usb_log_port_t port, const char *format, va_list args)
 /** Copy the current counters of one port. */
 void usb_log_port_get_stats(usb_log_port_t port, usb_log_stats_t *p_stats);
 
+/** Minimum free stack ever of the port's TX task, in bytes (0 if not created). */
+uint32_t usb_log_port_tx_stack_free(usb_log_port_t port);
+
 /* Debug port (USB_LOG_PORT_DEBUG), unchanged API -----------------------------*/
 bool usb_log_write(const char *text, size_t length);
 bool usb_log_printf(const char *format, ...) __attribute__((format(printf, 1, 2)));

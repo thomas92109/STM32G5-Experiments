@@ -21,12 +21,35 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# No patch is active. The former "usb-log-cdc-forward" patch (generated
-# mx_usbx_device_cdc_acm.c, pristine sha256 6dd57a11...c70c) was retired on 2026-12-03:
-# the USBX device initialization is now app-owned (app/Src/usb_device.c, CubeMX2 USBX
-# usbx_device_generate_init_code = false) and registers its own CDC ACM callbacks, so the
-# generated callbacks are unused and stay pristine. Keep the mechanism for future patches.
-PATCHES = []
+# The former "usb-log-cdc-forward" patch (generated mx_usbx_device_cdc_acm.c, pristine
+# sha256 6dd57a11...c70c) was retired on 2026-12-03: the USBX device initialization is now
+# app-owned (app/Src/usb_device.c, CubeMX2 USBX usbx_device_generate_init_code = false) and
+# registers its own CDC ACM callbacks, so the generated callbacks are unused and stay pristine.
+PATCHES = [
+    {
+        "id": "freertos-stack-overflow-forward",
+        "file": "generated/middleware/mx_freertos_app.c",
+        "reason": "CubeMX2 1.2.0 generates vApplicationStackOverflowHook() as a non-weak infinite "
+                  "loop when check_for_stack_overflow = 2 (no setting suppresses it); forward it to "
+                  "app_stack_overflow_hook() in app/Src/app_rtos_hooks.c (approved 2026-12-03).",
+        "pristine_sha256": "4492113fed103ba75cdde1946820abc5df0826a99b41f3fcacb6d5d4f26a654b",
+        "patched_sha256": "36001261f2a65fdbb2dc651d8c9870f77164837aa7d211b4947faf68e3ce2fdd",
+        "edits": [
+            (
+                '#include "mx_freertos_app.h"\n',
+                '#include "mx_freertos_app.h"\n'
+                '#include "app_rtos_hooks.h" /* PATCH freertos-stack-overflow-forward: see tools/apply_generated_patches.py */\n',
+            ),
+            (
+                "  ( void ) xTask;\n"
+                "  ( void ) pcTaskName;\n"
+                "\n"
+                "  for( ;; );\n",
+                "  app_stack_overflow_hook(xTask, pcTaskName); /* PATCH freertos-stack-overflow-forward */\n",
+            ),
+        ],
+    },
+]
 
 
 # Hand edits in CubeMX2 "RTE" / "project_file" files, and generated settings the application
@@ -51,6 +74,12 @@ REQUIRED_CONTENT = [
         "file": "CMakeLists.txt",
         "text": "app/Src/usb_log.c",
         "reason": "application sources in the target_sources user stub",
+    },
+    {
+        "id": "app-rtos-hooks-source",
+        "file": "CMakeLists.txt",
+        "text": "app/Src/app_rtos_hooks.c",
+        "reason": "user implementation of the FreeRTOS stack-overflow hook",
     },
     {
         "id": "app-usb-device-source",

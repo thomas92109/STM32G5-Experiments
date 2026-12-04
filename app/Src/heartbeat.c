@@ -12,6 +12,7 @@
 #include "task.h"
 
 #include "mx_gpio_default.h"
+#include "usb_device.h"
 #include "usb_log.h"
 
 static StaticTask_t s_hb_tcb;
@@ -48,6 +49,14 @@ static void heartbeat_log_diagnostics(void)
                        (unsigned long)log.dropped_fault, (unsigned long)log.dropped_invalid,
                        (unsigned long)log.truncated, (unsigned long)log.activations,
                        (unsigned long)log.deactivations);
+
+  /* Minimum free stack ever per application task, bytes (uxTaskGetStackHighWaterMark).
+     configCHECK_FOR_STACK_OVERFLOW = 2 halts in app_stack_overflow_hook() on overflow. */
+  (void)usb_log_printf("stk hb=%lu log_tx=%lu data_tx=%lu usb_start=%lu\r\n",
+                       (unsigned long)((uint32_t)uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t)),
+                       (unsigned long)usb_log_port_tx_stack_free(USB_LOG_PORT_DEBUG),
+                       (unsigned long)usb_log_port_tx_stack_free(USB_LOG_PORT_DATA),
+                       (unsigned long)g_usb_device_start_stack_free);
 
   /* Second CDC ACM port (data), reported on the debug port. */
   usb_log_port_get_stats(USB_LOG_PORT_DATA, &log);

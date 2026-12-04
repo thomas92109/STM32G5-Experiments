@@ -84,10 +84,11 @@ and only under these conditions (approved 2026-11-30, extended to PMA 2026-12-03
 - Each patch is documented in `docs/MANUAL_STEPS.md` with its reason; remove it
   when a future CubeMX2 version provides an official extension mechanism.
 
-Approved patches: **none active.**
+Approved patches:
 
 | Patch id | File | Change | Status |
 |---|---|---|---|
+| `freertos-stack-overflow-forward` | `generated/middleware/mx_freertos_app.c` | `#include "app_rtos_hooks.h"`; body of the generated non-weak `vApplicationStackOverflowHook()` → `app_stack_overflow_hook(xTask, pcTaskName)` | Approved by the user 2026-12-03 (CubeMX2 FreeRTOS `check_for_stack_overflow` = 2 always generates the hook as an infinite loop) |
 | `usb-log-cdc-forward` | `generated/middleware/mx_usbx_device_cdc_acm.c` | forwarded `usbd_cdc_acm_activate/deactivate()` to `app/` | Approved 2026-11-30, **retired 2026-12-03** (superseded by the app-owned USBX device initialization below; the generated file is pristine again) |
 
 #### App-owned USBX device initialization (approved 2026-12-03)

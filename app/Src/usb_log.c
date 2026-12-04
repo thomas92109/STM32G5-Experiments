@@ -70,6 +70,7 @@ typedef struct
   QueueHandle_t           queue;
   StaticTask_t            tx_tcb;
   StackType_t             tx_stack[USB_LOG_TX_TASK_STACK];
+  TaskHandle_t            tx_task;
   /* Active CDC ACM instance, NULL while not configured. Written from the CDC hooks
      (USB ISR context), read by the TX task inside a critical section. */
   UX_SLAVE_CLASS_CDC_ACM *cdc;
@@ -240,9 +241,9 @@ bool usb_log_init(void)
 
     p->queue = xQueueCreateStatic(cfg->queue_length, sizeof(usb_log_msg_t), cfg->queue_storage,
                                   &p->queue_ctrl);
-    TaskHandle_t task = xTaskCreateStatic(usb_log_tx_task, cfg->task_name, USB_LOG_TX_TASK_STACK, p,
-                                          USB_LOG_TX_TASK_PRIORITY, p->tx_stack, &p->tx_tcb);
-    ok = ok && (p->queue != NULL) && (task != NULL);
+    p->tx_task = xTaskCreateStatic(usb_log_tx_task, cfg->task_name, USB_LOG_TX_TASK_STACK, p,
+                                   USB_LOG_TX_TASK_PRIORITY, p->tx_stack, &p->tx_tcb);
+    ok = ok && (p->queue != NULL) && (p->tx_task != NULL);
   }
   return ok;
 }
@@ -352,6 +353,17 @@ void usb_log_port_get_stats(usb_log_port_t port, usb_log_stats_t *p_stats)
     *p_stats = p->stats;
     usb_log_unlock(saved);
   }
+}
+
+uint32_t usb_log_port_tx_stack_free(usb_log_port_t port)
+{
+  usb_log_port_ctx_t *p = usb_log_ctx(port);
+
+  if ((p == NULL) || (p->tx_task == NULL))
+  {
+    return 0U;
+  }
+  return (uint32_t)uxTaskGetStackHighWaterMark(p->tx_task) * (uint32_t)sizeof(StackType_t);
 }
 
 /* Debug port API (unchanged) --------------------------------------------------*/

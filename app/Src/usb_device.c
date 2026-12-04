@@ -193,6 +193,7 @@ static StaticTask_t s_start_tcb;
 static StackType_t  s_start_stack[USB_DEVICE_START_TASK_STACK];
 
 volatile uint32_t g_usb_device_start_status = 0xFFFFFFFFU;
+volatile uint32_t g_usb_device_start_stack_free;
 
 /* Starts the device controller (HAL_PCD_Start: pull-up on, USB interrupt enabled) once
    the scheduler runs, as the generated USBX device thread did, then exits. */
@@ -201,6 +202,7 @@ static void usb_device_start_task(void *argument)
   (void)argument;
 
   g_usb_device_start_status = ux_dcd_stm32_initialize(0, (ULONG)mx_usb_drd_fs_device_gethandle());
+  g_usb_device_start_stack_free = (uint32_t)uxTaskGetStackHighWaterMark(NULL) * (uint32_t)sizeof(StackType_t);
   vTaskDelete(NULL);
 }
 

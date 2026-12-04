@@ -3874,7 +3874,7 @@ solution:
                     "hook_selector": {
                       "use_idle_hook": false,
                       "use_tick_hook": false,
-                      "check_for_stack_overflow": "0",
+                      "check_for_stack_overflow": "2",
                       "use_malloc_failed_hook": false,
                       "use_daemon_task_startup_hook": false,
                       "use_sb_completed_callback": false

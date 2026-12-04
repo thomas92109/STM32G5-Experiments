@@ -39,6 +39,10 @@ bool usb_device_init(void);
   * it ran. Watch it with a debugger if no COM port appears. */
 extern volatile uint32_t g_usb_device_start_status;
 
+/** Minimum free stack of the start task in bytes, recorded just before it deletes itself
+  * (0 before it ran). */
+extern volatile uint32_t g_usb_device_start_stack_free;
+
 #ifdef __cplusplus
 }
 #endif

@@ -19,6 +19,7 @@ include(cmake/components.cmake)
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
   # Add additional source files here
   app/Src/app_main.c
+  app/Src/app_rtos_hooks.c
   app/Src/clock_recovery.c
   app/Src/heartbeat.c
   app/Src/usb_device.c

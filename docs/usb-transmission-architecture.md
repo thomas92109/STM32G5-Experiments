@@ -137,3 +137,24 @@ Notes: the first run after a re-flash showed only `dropped_not_ready`, because n
 open (DTR low); the stall needs a host that opens the port and then stops reading. Tested image
 was the throwaway build, not the `main` firmware (the `main` image was restored afterwards,
 SHA-256 `4E5057FA…8899`).
+
+### Tests 8 and 10, dual CDC enumeration and resources: PASSED (2026-12-03)
+
+Image: debug build of branch `feature/dual-cdc` plus stack-overflow checking (method 2) and
+stack high-water diagnostics, ELF SHA-256 `365051B8…2BD224`. Host: Windows, ports opened by a
+script with DTR asserted.
+
+- Enumeration: two `USB Serial Device` ports, COM4 = `VID_0483&PID_5710&MI_00` (debug port,
+  interfaces 0/1) and COM5 = `…&MI_02` (data port, interfaces 2/3); ST-LINK VCP stays COM3.
+- Debug port alone, data port alone, both together, and the data port closed/reopened twice
+  while the debug port stayed open: the debug port delivered every 5-s diagnostic block while
+  open; the data port delivered `test seq=43…65` without a gap across the whole open period
+  (one line per second, host spacing 1.00 ± 0.06 s) and resumed at seq 71 after reopening
+  (66–70 dropped while closed, counted as `nr`). Closing one port only raised that port's `nr`;
+  no `act`/`deact` change (DTR only, no re-enumeration), `to=0`, `fault=0` on both ports.
+- Heartbeat: `miss=0`, `late=0ms` over the whole run (t = 35…80 s).
+- FreeRTOS heap (16 KiB): `rtos=15400/15400`, i.e. 984 B used (was 4 760 B with the generated
+  USBX device thread).
+- USBX pool (debugger): 9 816 B usable, 5 040 B free → 4 776 B used (49 %).
+- Minimum free stack: heartbeat 624 of 1 536 B, usb_log_tx 1 420 of 2 048 B, usb_data_tx 1 416 of
+  2 048 B, usb_start 756 of 1 024 B. `g_stack_overflow.count` = 0, `g_usb_device_start_status` = 0.

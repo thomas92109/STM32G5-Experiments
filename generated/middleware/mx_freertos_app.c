@@ -16,6 +16,7 @@
   */
 /* Includes ------------------------------------------------------------------*/
 #include "mx_freertos_app.h"
+#include "app_rtos_hooks.h" /* PATCH freertos-stack-overflow-forward: see tools/apply_generated_patches.py */
 
 /* Private define ------------------------------------------------------------*/
 /* Private typedef -----------------------------------------------------------*/
@@ -30,5 +31,18 @@
 int32_t app_synctasks_init (void)
 {
   return 0;
+}
+
+/**
+  * @brief Function for the application Stack Overflow Hook.
+  * @param xTask: Handle of the task that overflowed its stack.
+  * @param pcTaskName: Name of the task that overflowed its stack.
+  * @retval None
+  */
+void vApplicationStackOverflowHook (TaskHandle_t xTask, char * pcTaskName)
+{
+  /* If configCHECK_FOR_STACK_OVERFLOW is set to either 1 or 2 then this
+  function will automatically get called if a task overflows its stack. */
+  app_stack_overflow_hook(xTask, pcTaskName); /* PATCH freertos-stack-overflow-forward */
 }
 
