@@ -4725,12 +4725,12 @@ solution:
                       "usbd_composite_use_iad": true,
                       "more": {
                         "usbd_framework_max_desc_sz": 200,
-                        "usbd_vid": 1155,
-                        "usbd_pid": 22288,
-                        "usbd_manufacturer_string": "STMicroelectronics",
-                        "usbd_product_string": "STM32 USBD Device",
+                        "usbd_vid": 4617,
+                        "usbd_pid": 1,
+                        "usbd_manufacturer_string": "NUCLEO-G5 Development",
+                        "usbd_product_string": "NUCLEO-G564RE Log and Telemetry",
                         "usbd_langid_string": "1033",
-                        "usbd_serial_number": "000000000001",
+                        "usbd_serial_number": "000000000000000000000000",
                         "usbd_max_power": 50
                       },
                       "usbd_high_speed_supported": false

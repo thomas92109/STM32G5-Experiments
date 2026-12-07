@@ -8,7 +8,9 @@
   *        descriptor table or another buffer),
   *     2. ux_system_initialize() with the CubeMX2-sized pool (APP_DEFAULT_STACK_SIZE),
   *     3. register the descriptor sets of both CDC ACM functions with the ST descriptor
-  *        library (interfaces 0/1 and 2/3, one IAD each) and build the framework,
+  *        library (interfaces 0/1 and 2/3, one IAD each, iInterface = function string)
+  *        and build the device/configuration framework; build the string framework with
+  *        the UID serial number (usb_identity.c, docs/usb-device-identity.md),
   *     4. ux_device_stack_initialize(),
   *     5. register two CDC ACM class instances, each with its own callbacks,
   *     6. create the manager task.
@@ -22,7 +24,7 @@
   * semaphores next time), keeps the device detached for 500 ms, reinitializes it, restarts
   * the controller and clears the faults. A single latched port is left alone. At most
   * USB_DEVICE_RECOVERY_MAX_ATTEMPTS attempts per incident; the USBX memory pool and the
-  * descriptor framework are kept.
+  * descriptor and string frameworks are kept (same serial number after a recovery).
   *
   * The generated app_usbx_init()/app_usbx_device_init() and the generated CDC ACM
   * callbacks are not called; --gc-sections removes them (CubeMX2 USBX
@@ -36,6 +38,7 @@
 
 #include "mx_usbx_device.h"          /* descriptor library + config, APP_DEFAULT_STACK_SIZE */
 #include "mx_usb_drd_fs.h"           /* PCD handle (initialized in mx_system_init()) */
+#include "usb_identity.h"
 #include "ux_dcd_stm32.h"
 #include "ux_device_class_cdc_acm.h"
 
@@ -140,7 +143,7 @@ static USB_DEVICE_INTERFACE_HANDLE s_cdc2_interface[] =
     .interface_class    = USBD_CDC_ACM_CTL_CLASS,
     .interface_subclass = USBD_CDC_ACM_CTL_SUBCLASS,
     .interface_protocol = USBD_CDC_ACM_CTL_PROTOCOL,
-    .i_interface        = USBD_CDC_ACM_CTL_STR_DESC_IDX,
+    .i_interface        = USB_IDENTITY_IDX_IF_DATA,
     .device_endpoint    = s_cdc2_ctl_endpoints,
   },
   {
@@ -150,7 +153,7 @@ static USB_DEVICE_INTERFACE_HANDLE s_cdc2_interface[] =
     .interface_class    = USBD_CDC_ACM_DATA_CLASS,
     .interface_subclass = USBD_CDC_ACM_DATA_SUBCLASS,
     .interface_protocol = USBD_CDC_ACM_DATA_PROTOCOL,
-    .i_interface        = USBD_CDC_ACM_DATA_STR_DESC_IDX,
+    .i_interface        = USB_IDENTITY_IDX_IF_DATA,
     .device_endpoint    = s_cdc2_data_endpoints,
   },
 };
@@ -238,8 +241,8 @@ static UINT usb_device_stack_start(void)
                                       s_desc.device_high_speed.framework_length,
                                       s_desc.device_full_speed.framework,
                                       s_desc.device_full_speed.framework_length,
-                                      s_desc.string.framework,
-                                      s_desc.string.framework_length,
+                                      (UCHAR *)usb_identity_string_framework(),
+                                      usb_identity_string_framework_length(),
                                       s_desc.languageid.framework,
                                       s_desc.languageid.framework_length,
                                       UX_NULL);
@@ -456,7 +459,16 @@ bool usb_device_init(void)
     return false;
   }
 
-  /* 3. Descriptors: interfaces 0/1 = debug port, 2/3 = data port. Built once. */
+  /* 3. Descriptors: interfaces 0/1 = debug port, 2/3 = data port. Built once. The first
+     function's handles belong to the ST library (CubeMX2 endpoints); only their string
+     index is set here. The library's own string framework (serial number from a macro)
+     is not used: usb_identity supplies the strings. */
+  cdc_acm_interface[0].i_interface = USB_IDENTITY_IDX_IF_DEBUG;
+  cdc_acm_interface[1].i_interface = USB_IDENTITY_IDX_IF_DEBUG;
+  if (!usb_identity_init())
+  {
+    return false;
+  }
   for (uint32_t i = 0U; i < (uint32_t)USB_LOG_PORT_COUNT; i++)
   {
     if (usb_device_descriptor_register_class(USBD_CLASS_TYPE_CDC_ACM, s_port_interface[i], UX_NULL)

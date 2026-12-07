@@ -94,6 +94,12 @@ REQUIRED_CONTENT = [
         "reason": "ADC1/DTS telemetry module (CSV on the data CDC ACM port)",
     },
     {
+        "id": "app-usb-identity-source",
+        "file": "CMakeLists.txt",
+        "text": "app/Src/usb_identity.c",
+        "reason": "USB serial number from the MCU UID and the USBX string framework",
+    },
+    {
         "id": "pma-bdt-reservation",
         "file": "generated/hal/mx_usb_drd_fs.c",
         "text": "HAL_PCD_PMAConfig(&hUSB_DRD_FS_PCD, 0x7, HAL_PCD_SNG_BUF, 0x20);",

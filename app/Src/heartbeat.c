@@ -14,6 +14,7 @@
 #include "mx_gpio_default.h"
 #include "adc_telemetry.h"
 #include "usb_device.h"
+#include "usb_identity.h"
 #include "usb_log.h"
 
 static StaticTask_t s_hb_tcb;
@@ -63,10 +64,10 @@ static void heartbeat_log_diagnostics(void)
   /* USB subsystem recovery (usb_device.c). */
   usb_device_stats_t usb;
   usb_device_get_stats(&usb);
-  (void)usb_log_printf("usb inc=%lu rec=%lu rfail=%lu step=%lu last=0x%lx gaveup=%u\r\n",
+  (void)usb_log_printf("usb inc=%lu rec=%lu rfail=%lu step=%lu last=0x%lx gaveup=%u sn=%s\r\n",
                        (unsigned long)usb.incidents, (unsigned long)usb.recoveries,
                        (unsigned long)usb.recovery_failures, (unsigned long)usb.last_failed_step,
-                       (unsigned long)usb.last_status, (unsigned int)usb.given_up);
+                       (unsigned long)usb.last_status, (unsigned int)usb.given_up, usb_identity_serial());
 
   /* Second CDC ACM port (data), reported on the debug port. */
   usb_log_port_get_stats(USB_LOG_PORT_DATA, &log);

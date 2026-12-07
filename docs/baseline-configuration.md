@@ -3,7 +3,7 @@
 Phase 2 baseline, 2026-11-29. Baseline commit: `632bc69`.
 **Phase 3 changes (2026-11-30, `981784c`) are summarized in [§13](#13-phase-3-changes-2026-11-30);
 where they differ, §13 supersedes §1–§12.** Later additions: §14 dual CDC ACM, §15 internal ADC
-and DTS telemetry (adds interrupt priorities to §5).
+and DTS telemetry (adds interrupt priorities to §5), §16 USB device identity.
 Project file: `nucleo_g564re.ioc2` (workspace root). Generated with STM32CubeMX2 1.2.0
 (headless CLI), target `.debug_GCC+NUCLEO-G564RE`, format CMake.
 
@@ -328,7 +328,8 @@ one CDC ACM instance only, so the USBX device initialization is app-owned
 | Patches | `usb-log-cdc-forward` retired; no active patch | `tools/apply_generated_patches.py` |
 
 USB interfaces: 0/1 = debug port (IAD + CDC control + data), 2/3 = data port. Device class
-composite (0xEF/0x02/0x01), VID/PID unchanged (0x0483/0x5710).
+composite (0xEF/0x02/0x01), VID/PID unchanged (0x0483/0x5710; changed to 0x1209/0x0001 with a
+UID serial number in §16).
 
 PMA layout (2048 B; buffer descriptor table 0x00–0x3F, 8 B per endpoint number):
 
@@ -521,3 +522,46 @@ code did not change (§5 of usb-transmission-architecture.md applies).
 `dts_n` advances by 0, 1 or 2 between some consecutive lines in the debug build: TIM26 and TIM15
 run free with a fixed phase, and a DTS completion close to a block boundary falls before or after
 the task reads the counter. The DTS period itself is 100 ms (`per=100..100`).
+
+## 16. USB device identity (2026-12-06)
+
+Standard and rationale: [usb-device-identity.md](usb-device-identity.md). DTS: the 1.10 MHz
+calibration clock is accepted for this experimental project (KNOWN_ISSUES #10, decision
+2026-12-06); APB clocks unchanged; ADC/DMA error-injection tests deferred.
+
+| Area | Change | How |
+|---|---|---|
+| USBX | `usbd_vid` 1155 → **4617 (0x1209)**, `usbd_pid` 22288 → **1 (0x0001)** (pid.codes test PID, development only) | CubeMX2 CLI |
+| USBX | `usbd_manufacturer_string` → `NUCLEO-G5 Development`, `usbd_product_string` → `NUCLEO-G564RE Log and Telemetry` | CubeMX2 CLI |
+| USBX | `usbd_serial_number` → 24 zeros (placeholder, not sent) | CubeMX2 CLI |
+| Serial number | 96-bit UID via `HAL_GetDeviceUniqueID()`, 24 hex digits | `app/Src/usb_identity.c` |
+| Interface strings | index 4 `NUCLEO-G564RE Debug Log` (interfaces 0/1), index 5 `NUCLEO-G564RE ADC Telemetry` (interfaces 2/3) | `app/Inc/usb_identity.h`, `app/Src/usb_device.c` |
+| String framework | app-owned, passed to `ux_device_stack_initialize()` (also on recovery) | `app/Src/usb_device.c` |
+| Diagnostics | debug port `usb … sn=<serial>` every 5 s | `app/Src/heartbeat.c` |
+| Host tool | `tools/usb_ports.py`: ports by VID/PID/serial with interface role | PySerial 3.5 |
+| Patch check | `app-usb-identity-source` | `tools/apply_generated_patches.py` |
+
+Build: 0 warnings (debug, release). A regeneration left the tree unchanged; clean rebuilds were
+bit-identical to the tested images (debug `6072DD8D…206EEA`, release `31DF34C5…0DEB2B`).
+Heap and stack allocations unchanged (FreeRTOS heap 16 384 B, newlib heap 4 096 B, main stack
+1 024 B, task stacks as before).
+
+| Build | Flash | RAM (static) |
+|---|---|---|
+| debug `-O0` | 97 868 B (18.7 %) | 54 436 B (47.5 %) |
+| release `-Os` | 57 564 B (11.0 %) | 54 396 B (47.4 %) |
+
+Hardware results (2026-12-06, PySerial 3.5 in an isolated venv, Windows 11):
+
+| Test | Result |
+|---|---|
+| UID by SWD (cubeprog `-r32 0x08FFF800 12`) | `002B002F 3434510F 36373335` → expected serial `363733353434510F002B002F` |
+| Enumeration (debug image) | VID 0x1209, PID 0x0001, serial `363733353434510F002B002F` on the parent and, through PySerial, on both ports; COM6 = interface 0 "NUCLEO-G564RE Debug Log", COM7 = interface 2 "NUCLEO-G564RE ADC Telemetry" (Windows bus-reported description); `tools/usb_ports.py` exit 0 |
+| Telemetry 60 s | 601 consecutive CSV lines, `t_ms` step 100 ms, 0 overruns/restarts; heartbeat `miss=0 late=0ms`; `sn=` matches |
+| MCU reset (SWD connect, software reset) | uptime restarted; same serial, same COM6/COM7 and roles |
+| USB subsystem recovery (both ports stalled until latched) | `usb inc=1 rec=1 rfail=0 gaveup=0`, both ports `fault=0 rec=1`; after re-enumeration same serial, COM6/COM7 and roles; CSV header resent, lines consecutive after the recovery; heartbeat `miss=0 late=0ms` |
+| Release image 60 s | same identity and roles; 602 consecutive lines; 0 overruns; heartbeat `miss=0 late=0ms` |
+
+Minimum free stack (bytes): debug: heartbeat 444, usb_log_tx 1 408, usb_data_tx 1 404, usb_mgr 520
+(after recovery), adc_tlm 628; release: 492, 1 520, 1 524, 868, 780. FreeRTOS heap
+`rtos=15400/15400`.
