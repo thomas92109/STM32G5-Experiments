@@ -34,3 +34,4 @@ All other hardware and middleware settings are applied with the CubeMX2 CLI
 | FreeRTOS stack-overflow check / malloc-failed hook | Recommended before longer hardware tests (needs user hook functions) |
 | UM3659 board manual (VCP solder bridges, Type-C CC/VBUS, HSE fit) | Retry `cube cube-agentic-ai-st-docs download --doc-id UM3659` before the first USB test |
 | DebugMCP | Installed (2.4.4) outside the agent sessions; confirm it was intended |
+| DTS calibration clock (KNOWN_ISSUES #10) | Divider 127 gives 1.10 MHz, requirement < 1 MHz: choose LSE reference or PCLK1 ≤ 127 MHz, or accept |

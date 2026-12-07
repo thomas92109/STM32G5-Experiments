@@ -139,5 +139,13 @@ system_status_t mx_rcc_peripherals_clock_config(void)
     return SYSTEM_CLOCK_ERROR;
   }
 
+  /* Resources using ADCDIV (70 MHz):
+    ADC1
+  */
+  if (HAL_RCC_ADC_SetKernelClkPrescaler(HAL_RCC_ADC_PRESCALER4) != HAL_OK)
+  {
+    return SYSTEM_CLOCK_ERROR;
+  }
+
   return SYSTEM_OK;
 }

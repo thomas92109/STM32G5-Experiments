@@ -14,7 +14,6 @@ extern "C" {
 
 #define HEARTBEAT_PERIOD_MS        500U   /* LED toggle period (1 Hz blink)        */
 #define HEARTBEAT_DIAG_EVERY       10U    /* diagnostic message every 10 periods   */
-#define HEARTBEAT_DATA_TEST_EVERY  2U     /* data-port test line every 2 periods   */
 #define HEARTBEAT_TASK_PRIORITY    3U
 #define HEARTBEAT_TASK_STACK       384U   /* words                                 */
 

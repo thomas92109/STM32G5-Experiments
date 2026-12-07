@@ -27,20 +27,30 @@ extern "C" {
 /* Includes ------------------------------------------------------------------*/
 #include "mx_def.h"
 #include "stm32_hal.h"
+#include "mx_adc1.h"
 #include "mx_cortex_mpu.h"
 #include "mx_cortex_nvic.h"
 #include "mx_crs.h"
+#include "mx_dts.h"
 #include "mx_gpio_default.h"
 #include "mx_icache.h"
 #include "mx_usb_drd_fs.h"
 #include "mx_rcc.h"
 #include "mx_tim6.h"
+#include "mx_tim15.h"
+#include "mx_tim26.h"
 
 /* Exported types ------------------------------------------------------------*/
 /* Exported constants --------------------------------------------------------*/
 /* Exported macros -----------------------------------------------------------*/
 
 /* ########### Aliases to initialization functions ########### */
+
+  /* *************************************************************
+    ADC1: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_adc1_init
+    ************************************************************* */
 
   /* *************************************************************
     Cortex_MPU: No software label has been defined for this peripheral instance
@@ -58,6 +68,12 @@ extern "C" {
     CRS: No software label has been defined for this peripheral instance
       in the STM32CubeMX2 configuration panel.
       As a result, no aliases are generated for mx_crs_init
+    ************************************************************* */
+
+  /* *************************************************************
+    DTS: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_dts_init
     ************************************************************* */
 
   /* *************************************************************
@@ -90,9 +106,27 @@ extern "C" {
       As a result, no aliases are generated for mx_tim6_init
     ************************************************************* */
 
+  /* *************************************************************
+    TIM15: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_tim15_init
+    ************************************************************* */
+
+  /* *************************************************************
+    TIM26: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_tim26_init
+    ************************************************************* */
+
 /* ########################################################### */
 
 /* ########### Aliases to De-Initialization functions ########### */
+
+  /* *************************************************************
+    ADC1: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_adc1_deinit
+    ************************************************************* */
 
   /* *************************************************************
     Cortex_MPU: No software label has been defined for this peripheral instance
@@ -110,6 +144,12 @@ extern "C" {
     CRS: No software label has been defined for this peripheral instance
       in the STM32CubeMX2 configuration panel.
       As a result, no aliases are generated for mx_crs_deinit
+    ************************************************************* */
+
+  /* *************************************************************
+    DTS: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_dts_deinit
     ************************************************************* */
 
   /* *************************************************************
@@ -136,14 +176,38 @@ extern "C" {
       As a result, no aliases are generated for mx_tim6_deinit
     ************************************************************* */
 
+  /* *************************************************************
+    TIM15: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_tim15_deinit
+    ************************************************************* */
+
+  /* *************************************************************
+    TIM26: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_tim26_deinit
+    ************************************************************* */
+
 /* ########################################################### */
 
 /* ########### Aliases to get HAL handle functions ########### */
 
   /* *************************************************************
+    ADC1: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_adc1_gethandle
+    ************************************************************* */
+
+  /* *************************************************************
     CRS: No software label has been defined for this peripheral instance
       in the STM32CubeMX2 configuration panel.
       As a result, no aliases are generated for mx_crs_gethandle
+    ************************************************************* */
+
+  /* *************************************************************
+    DTS: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_dts_gethandle
     ************************************************************* */
 
   /* *************************************************************
@@ -168,6 +232,18 @@ extern "C" {
     TIM6: No software label has been defined for this peripheral instance
       in the STM32CubeMX2 configuration panel.
       As a result, no aliases are generated for mx_tim6_gethandle
+    ************************************************************* */
+
+  /* *************************************************************
+    TIM15: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_tim15_gethandle
+    ************************************************************* */
+
+  /* *************************************************************
+    TIM26: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_tim26_gethandle
     ************************************************************* */
 
 /* ########################################################### */

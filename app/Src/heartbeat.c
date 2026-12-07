@@ -12,6 +12,7 @@
 #include "task.h"
 
 #include "mx_gpio_default.h"
+#include "adc_telemetry.h"
 #include "usb_device.h"
 #include "usb_log.h"
 
@@ -52,11 +53,12 @@ static void heartbeat_log_diagnostics(void)
 
   /* Minimum free stack ever per application task, bytes (uxTaskGetStackHighWaterMark).
      configCHECK_FOR_STACK_OVERFLOW = 2 halts in app_stack_overflow_hook() on overflow. */
-  (void)usb_log_printf("stk hb=%lu log_tx=%lu data_tx=%lu usb_mgr=%lu\r\n",
+  (void)usb_log_printf("stk hb=%lu log_tx=%lu data_tx=%lu usb_mgr=%lu adc=%lu\r\n",
                        (unsigned long)((uint32_t)uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t)),
                        (unsigned long)usb_log_port_tx_stack_free(USB_LOG_PORT_DEBUG),
                        (unsigned long)usb_log_port_tx_stack_free(USB_LOG_PORT_DATA),
-                       (unsigned long)usb_device_mgr_stack_free());
+                       (unsigned long)usb_device_mgr_stack_free(),
+                       (unsigned long)adc_telemetry_stack_free());
 
   /* USB subsystem recovery (usb_device.c). */
   usb_device_stats_t usb;
@@ -76,15 +78,23 @@ static void heartbeat_log_diagnostics(void)
                        (unsigned long)log.dropped_queue_full, (unsigned long)log.dropped_not_ready,
                        (unsigned long)log.dropped_fault, (unsigned long)log.activations,
                        (unsigned long)log.deactivations, (unsigned long)log.recoveries);
-}
 
-/* Test traffic for the second CDC ACM port until real measurement data exists. */
-static void heartbeat_data_port_test(void)
-{
-  static uint32_t s_seq;
-
-  (void)usb_log_port_printf(USB_LOG_PORT_DATA, "test seq=%lu t=%lums\r\n", (unsigned long)s_seq++,
-                            (unsigned long)(xTaskGetTickCount() * portTICK_PERIOD_MS));
+  /* ADC1/DTS telemetry acquisition (adc_telemetry.c); the measurements themselves are the
+     CSV lines on the data port. Periods in ms, expected 100 (min..max since start). */
+  adc_telemetry_stats_t adc;
+  adc_telemetry_get_stats(&adc);
+  (void)usb_log_printf("adc run=%u cal=%u ev=%lu blk=%lu ovr=%lu dmaerr=%lu povr=%lu to=%lu rst=%lu "
+                       "sfail=%lu/%lu per=%lu..%lu lat=%lu dts=%lu per=%lu..%lu derr=%lu drop=%lu\r\n",
+                       (unsigned int)adc.running, (unsigned int)adc.cal_valid,
+                       (unsigned long)adc.dma_events, (unsigned long)adc.blocks,
+                       (unsigned long)adc.adc_overruns, (unsigned long)adc.dma_errors,
+                       (unsigned long)adc.proc_overruns, (unsigned long)adc.timeouts,
+                       (unsigned long)adc.restarts, (unsigned long)adc.start_failures,
+                       (unsigned long)adc.last_failed_step,
+                       (unsigned long)adc.block_period_min_ms, (unsigned long)adc.block_period_max_ms,
+                       (unsigned long)adc.latency_max_ms, (unsigned long)adc.dts_events,
+                       (unsigned long)adc.dts_period_min_ms, (unsigned long)adc.dts_period_max_ms,
+                       (unsigned long)adc.dts_errors, (unsigned long)adc.lines_dropped);
 }
 
 static void heartbeat_task(void *argument)
@@ -111,11 +121,6 @@ static void heartbeat_task(void *argument)
 
     HAL_GPIO_TogglePin(USER_LED_PORT, USER_LED_PIN);
     g_heartbeat_stats.ticks++;
-
-    if ((g_heartbeat_stats.ticks % HEARTBEAT_DATA_TEST_EVERY) == 0U)
-    {
-      heartbeat_data_port_test();
-    }
 
     if ((g_heartbeat_stats.ticks % HEARTBEAT_DIAG_EVERY) == 0U)
     {

@@ -2,7 +2,8 @@
 
 Phase 2 baseline, 2026-11-29. Baseline commit: `632bc69`.
 **Phase 3 changes (2026-11-30, `981784c`) are summarized in [§13](#13-phase-3-changes-2026-11-30);
-where they differ, §13 supersedes §1–§12.**
+where they differ, §13 supersedes §1–§12.** Later additions: §14 dual CDC ACM, §15 internal ADC
+and DTS telemetry (adds interrupt priorities to §5).
 Project file: `nucleo_g564re.ioc2` (workspace root). Generated with STM32CubeMX2 1.2.0
 (headless CLI), target `.debug_GCC+NUCLEO-G564RE`, format CMake.
 
@@ -131,6 +132,8 @@ USBX internal threads (`ux_thread_stack_size` 2048, priorities enum/class 5, DCD
 
 MX2 defaults were 0 for USB, EXTI13 and TIM6; USB and EXTI13 were raised to stay below the
 syscall ceiling; TIM6 follows ST example 13242 (15).
+
+Since 2026-12-06: `ADC1_IRQn` 7, `GPDMA1_CH0_IRQn` 7, `DTS_IRQn` 8 ([§15.5](#155-interrupt-priorities-update-to-5)).
 
 ## 6. USB device / USBX configuration
 
@@ -321,7 +324,7 @@ one CDC ACM instance only, so the USBX device initialization is app-owned
 | USB PMA | `USB_DRD_FS.DEVICE` `basic/pma_settings`: 9 entries (below) | CubeMX2 CLI |
 | USBX init | `app/Src/usb_device.c`: pool, descriptors of both functions, stack, two class instances, start task | user code |
 | Logging | `app/Src/usb_log.c`: two independent ports; 16 × 256 B debug queue, 8 × 256 B data queue; a cut message keeps its CR LF | user code |
-| Test traffic | heartbeat sends `test seq=<n> t=<ms>` on the data port every 1 s and a `data …` status line on the debug port every 5 s | `app/Src/heartbeat.c` |
+| Test traffic | heartbeat sends `test seq=<n> t=<ms>` on the data port every 1 s and a `data …` status line on the debug port every 5 s (**replaced by CSV telemetry in §15**) | `app/Src/heartbeat.c` |
 | Patches | `usb-log-cdc-forward` retired; no active patch | `tools/apply_generated_patches.py` |
 
 USB interfaces: 0/1 = debug port (IAD + CDC control + data), 2/3 = data port. Device class
@@ -368,3 +371,153 @@ data TX stack 2 KiB, start task stack 1 KiB, TCBs and queue control blocks).
 
 Regeneration test: regeneration after the change leaves the working tree byte-identical; debug
 and release ELFs rebuild bit-identical. Build: 0 warnings in both configurations.
+
+## 15. Internal ADC and DTS telemetry (2026-12-06)
+
+Branch `feature/internal-adc-telemetry`. ADC1 samples the internal channels VREFINT, VSENSE
+(temperature sensor) and VDDCORE; the digital temperature sensor (DTS) measures independently.
+The second CDC ACM port (data) carries CSV telemetry instead of the former `test seq=` lines.
+Application code: `app/Src/adc_telemetry.c`, `app/Inc/adc_telemetry.h`. Everything else is
+CubeMX2 configuration; no generated file is patched for this feature.
+
+### 15.1 CubeMX2 configuration [MX2] [gen]
+
+| Resource | Parameter | Value | Result in generated code |
+|---|---|---|---|
+| TIM15 | prescaler / period / TRGO | 279 / 999 / UPDATE | 280 MHz / 280 / 1000 = **1 kHz** TRGO (`mx_tim15.c`) |
+| TIM26 | prescaler / period / TRGO | 27999 / 999 / UPDATE | 280 MHz / 28000 / 1000 = **10 Hz** TRGO (`mx_tim26.c`) |
+| RCC | ADC kernel clock | TIM kernel clock (280 MHz) / ADCDIV 4 | **70 MHz** (`HAL_RCC_ADC_SetKernelClkPrescaler(HAL_RCC_ADC_PRESCALER4)`) |
+| ADC12.ADC1 | channels, ranks | VREFINT (ch18) rank 1, VSENSE (ch16) rank 2, VDDCORE (ch17) rank 3 | `mx_adc1.c` |
+| ADC12.ADC1 | resolution, sampling time | 12 bit, 848.5 cycles on every rank | `HAL_ADC_SAMPLING_TIME_848CYCLES_5` |
+| ADC12.ADC1 | trigger | `trigger_src` = false (hardware), TIM15_TRGO, rising edge, single (not continuous) | `HAL_ADC_REG_TRIG_TIM15_TRGO` |
+| ADC12.ADC1 | overrun | PRESERVED | `HAL_ADC_REG_OVR_DATA_PRESERVED` |
+| ADC12.ADC1 | DMA | GPDMA1_CH0, circular (linked list), halfword to halfword, low priority | `HAL_DMA_SetConfigPeriphLinkedListCircularXfer()` |
+| NVIC | ADC1 / GPDMA1_CH0 / DTS | enabled, priority 7 / 7 / 8 | see §5 update below |
+| DTS | reference clock, trigger | PCLK (140 MHz), TIM26_TRGO | `HAL_DTS_TRIGGER_TIM26_TRGO` |
+| DTS | sampling time | 15 FM(T) cycles (as ST example 12967) | `HAL_DTS_SAMPLING_TIME_15_CYCLES` |
+| DTS | `high_speed_clock_division` | 127 (maximum) | `0x7F`; see 15.2 and KNOWN_ISSUES #10 |
+| HALCore | modules | ADC, DMA (+ linked list), DTS, TIM enabled by MX2 | `stm32g5xx_hal_conf.h` |
+
+The ADC, DMA, timers and DTS are initialized by the generated `mx_system_init()`. The telemetry
+task starts them once the scheduler runs, because the HAL timeouts use `HAL_GetTick()` (TIM6),
+which BASEPRI masks before the scheduler starts.
+
+### 15.2 Verification against ST documentation
+
+| Requirement | Source | Value | This design |
+|---|---|---|---|
+| ADC clock | DS14920 Rev 1 Table 66 [docs-cli] | fADC 1.5–80 MHz | 70 MHz |
+| VREFINT sampling | DS14920 [docs-cli] | tS_vrefint ≥ 4.3 µs | 848.5 / 70 MHz = 12.1 µs |
+| VSENSE sampling | DS14920 [docs-cli] | tS_temp ≥ 9 µs | 12.1 µs |
+| VDDCORE sampling | DS14920 [docs-cli] | ≥ 1 µs | 12.1 µs (256.5 cycles = 3.66 µs would be too short for VREFINT and VSENSE) |
+| Start-up times | DS14920 [docs-cli] | ADC regulator ≤ 10 µs, VREFINT ≤ 4.4 µs, sensor 25.2 µs | first trigger 1 ms after start |
+| VREFINT_CAL | DS14920 [docs-cli]; LL header [src] | 0x08FFF810, 30 °C, VDDA 3.3 V | VREF+ = VREFINT_CAL × 3300 / mean(VREFINT) |
+| TS_CAL1 / TS_CAL2 | DS14920 Table 77 [docs-cli] | 0x08FFF814 at 30 °C / 0x08FFF818 at **140 °C**, 3.3 V | constants in `adc_telemetry.c`; the LL header says 110 °C (KNOWN_ISSUES #11) |
+| Sensor slope | DS14920 [docs-cli] | Avg_Slope typ 2 mV/°C | board: (1101 − 812) LSB / 110 °C = 2.12 mV/°C (an 80 °C span would give 2.9 mV/°C), confirming 140 °C |
+| VDDCORE scale | RM0514 / DS14920 [docs-cli, MCP-sidekick] | no divider documented; VCORE VOS0 1.30 / 1.36 / 1.40 V min/typ/max | V = mean × VREF+ / 4095; measured 1.347–1.356 V |
+| Calibration area | RM0514 [MCP-sidekick] | 16/32-bit reads, MPU non-cacheable | generated MPU region 0 (0x08FFE000–0x08FFFFFF, RO, non-cacheable); 16-bit reads |
+| Overrun | RM0514 [MCP-sidekick] | OVRMOD = 0: DMA requests stop at overrun | detected (OVR IT), counted, conversions and DMA restarted |
+| DTS clock | RM0514 §27.3.6, DTS_CFGR1 [MCP-sidekick] | calibration counter clock < 1 MHz; HSREF_CLK_DIV ≤ 127 | 140 MHz / 127 = 1.10 MHz, not achievable at PCLK1 140 MHz (KNOWN_ISSUES #10) |
+| DTS formula | RM0514 §27.3.7 [MCP-sidekick]; HAL [src] | T = T0 + (PCLK × SMP / DR − 100 × FMT0) / RAMP | `HAL_DTS_GetSensorTemperature()` (whole °C) |
+| DTS trigger | RM0514 [MCP-sidekick]; HAL [src] | `tim26_trg_ck`; HW trigger: no `HAL_Delay()` in the start path | `HAL_DTS_StartSensor_IT()`, RDY wait ≤ 1 ms at start-up only |
+| Errata | ES0656 Rev 1 [MCP-errata] | ADC 2.6.1–2.6.5, no DMA/TIM15/TIM26/DTS errata | 2.6.1–2.6.3 (dual mode, injected, SMPTRIG) and 2.6.4 (SMPS pin noise) not applicable; 2.6.5 (VDDA current) no functional impact |
+| Reference examples | eSW, STM32CubeG5 `55256c5` [eSW] | 12940 trigger_timer_dma, 12939 temperature_sensor, 12967 DTS HW trigger IT (all NUCLEO-G564RE) | same API sequence |
+
+### 15.3 Resource accounting (AGENTS.md §9.7)
+
+| Item | ADC1 path | DTS path |
+|---|---|---|
+| Transfer mechanism | TIM15 TRGO → 3 conversions → GPDMA1_CH0 circular; no per-conversion interrupt | TIM26 TRGO → hardware measurement → DTS end-of-measure IT (10 Hz) |
+| DMA | GPDMA1 channel 0, request ADC1, halfword, linked-list node `DMA_Node_ADC1` (36 B) | none |
+| Buffers / SRAM | `s_adc_buf` 200 sequences × 3 × 2 B = 1 200 B in `.bss` (DCACHE off, no maintenance); task stack 2 048 B + TCB | – |
+| Interrupt rate | DMA half/complete: 20 /s (every 100 sequences); ADC1 IRQ only for OVR | 10 /s |
+| Priorities | ADC1 7, GPDMA1_CH0 7 (both call `xTaskNotify…FromISR`, ≥ 5) | DTS 8 (no FreeRTOS call) |
+| Completion notification | task notification bits (block 0 / block 1 / error / stopped) to `adc_tlm` (priority 2, static) | counter and timestamp only; the task reads the latest result |
+| Processing | task averages 100 sequences per channel (the half the DMA is not writing), computes VREF+, VDDCORE, analog temperature, submits one CSV line with `usb_log_port_printf()` (never waits) | `HAL_DTS_GetSensorTemperature()` in the task, re-read if a new measurement completed meanwhile |
+| Errors and recovery | ADC OVR → `adc_ovr`; GPDMA transfer error → `dma_err`; both restart conversions + DMA. No DMA event for 500 ms → `timeouts`, restart. DMA event with the previous block unprocessed → `proc_ovr` | `HAL_DTS_GetSensorTemperature()` failure → `derr` |
+| Remaining blocking | start-up only: HAL ADC enable/calibration and DTS RDY wait (bounded HAL busy-waits, µs to ≤ 1 ms, in the task); on error recovery `HAL_ADC_REG_StopConv_DMA()` waits ≤ 2 ms for ADSTP. No polling during normal operation | none |
+
+Order inside the circular buffer is only guaranteed from a fresh start, so every error restarts
+both conversions and DMA from the buffer start. TIM15, TIM26 and the DTS keep running.
+
+### 15.4 CSV format (data port)
+
+On connect, and again after any data-port drop, the task sends a comment line and the column line:
+
+```
+# adc_telemetry: ADC1 12-bit, TIM15 1000 seq/s, mean of 100 seq per line; VREFINT_CAL=1514@3300mV TS_CAL1=812@30C TS_CAL2=1101@140C cal_valid=1; DTS TIM26 10 Hz
+t_ms,block,seq,vrefint_raw,vsense_raw,vddcore_raw,vref_mv,vddcore_mv,t_adc_c,t_dts_c,dts_n,adc_ovr,dma_err,proc_ovr,restarts
+18200,182,18200,1509.15,816.54,1680.91,3310.6,1358.9,32.73,33,181,0,0,0,0
+```
+
+`t_ms` = tick of the DMA event that completed the block; `block` = blocks reported; `seq` = last
+sequence number of the block (100 per block); raw columns = mean of 100 samples (counts);
+`t_dts_c` = latest DTS result (whole °C), `dts_n` = DTS measurements completed. The header is
+resent when the data-port drop counters rise, because `usb_log` drops a queued message later in
+its TX task (DTR low, fault), so a host that opens the port at any time gets the header right
+before its first data line. Lines are not sent while the port is closed or latched; the heartbeat
+`adc … drop=` counts lines refused at submission.
+
+Debug-port additions (every 5 s): `stk … adc=<free bytes>` and
+`adc run cal ev blk ovr dmaerr povr to rst sfail=<n>/<step> per=<min>..<max> lat dts per derr drop`.
+The data-port test traffic of §14 is removed.
+
+### 15.5 Interrupt priorities (update to §5)
+
+| IRQ | Priority | Purpose | Calls FreeRTOS? |
+|---|---|---|---|
+| `ADC1_IRQn` | **7** | ADC overrun (OVR) only | yes (`xTaskNotifyAndQueryFromISR`) |
+| `GPDMA1_CH0_IRQn` | **7** | ADC DMA half/complete/error, 20 /s | yes |
+| `DTS_IRQn` | **8** | DTS end of measurement, 10 /s | no (`xTaskGetTickCountFromISR` only) |
+
+Unchanged: USB 6, EXTI13 10, TIM6 15, SysTick/PendSV 15.
+
+### 15.6 Build, regeneration and memory
+
+`pwsh tools/regenerate.ps1` (new check `app-adc-telemetry-source`), then `cube cmake` for both
+presets: 169 steps, **0 warnings**. A second regeneration left the working tree unchanged
+(status, diff and untracked-file hashes identical) and clean rebuilds gave bit-identical debug
+and release ELFs.
+
+Memory (map file, 512 KiB flash / 112 KiB RAM):
+
+| Build | Flash | RAM (static: `.data` + `non_cacheable_area` + `.bss` + newlib heap + main stack) |
+|---|---|---|
+| debug `-O0` | 97 116 B (94.8 KiB, 18.5 %) | 54 252 B (53.0 KiB, 47.3 %) |
+| release `-Os` | 57 124 B (55.8 KiB, 10.9 %) | 54 220 B (52.9 KiB, 47.3 %) |
+
+Compared with the §14 table (taken before the USB recovery commit `989b9fc`): flash +20.0 KB debug,
++10.0 KB release (HAL ADC/DMA/DTS/TIM drivers, generated init, telemetry module); RAM +3.8 KB
+(1 200 B DMA buffer, 2 048 B task stack, TCB, statistics, HAL handles). The FreeRTOS heap is
+unchanged (task statically allocated): `rtos=15408/15408`.
+
+`generated/hal/mx_adc1.c` places the DMA node in section `non_cacheable_area`, which the linker
+script does not define: GNU ld places it as an orphan between `.data` and `.bss` (SRAM, about
+0x200002E8), outside the start-up copy and zero ranges. This is harmless: the HAL writes every
+node register (`DMA_FillNodeConfig()`, `STM32_WRITE_REG`) before the DMA uses it, and DCACHE is
+off. KNOWN_ISSUES #12.
+
+### 15.7 Hardware test results (2026-12-06)
+
+NUCLEO-G564RE (ST-LINK SN …3834, device 0x44A Rev A), programmed with the cubeprog MCP, no
+option-byte access. Host script: both COM ports opened with DTR asserted, lines time-stamped.
+
+| Test | Image | Result |
+|---|---|---|
+| Baseline 120 s | debug `3EF5587C…4238E` | 1 203 lines, device `t_ms` step exactly 100 ms, `block` +1, `seq` +100, no gap; block and DTS periods `per=100..100`; `adc_ovr`/`dma_err`/`proc_ovr`/`restarts`/`timeouts` 0; `lat=0` ms; heartbeat `miss=0 late=0ms` |
+| Plausibility | debug | VREF+ 3 310.97 ± 0.24 mV (ST-LINK reports 3.29 V); VDDCORE 1 356.1 ± 1.9 mV (VOS0 typ 1.36 V); `t_adc` 32.80 ± 0.06 °C, `t_dts` 33.0 °C, mean difference −0.25 °C |
+| Data port stalled (open, not read) 60 s | debug | data port one timeout, `fault=1` (`last=0x15`), later lines refused; debug port every block, `to=0`; acquisition unaffected (`per=100..100`, 0 overruns); heartbeat `miss=0 late=0ms` |
+| Both ports latched (debug port then stalled) | debug | `usb inc=1 rec=1 rfail=0 gaveup=0`, both ports `fault=0 rec=1`; data port re-enumerated, header received 1 s after reopening, then 819 consecutive lines; acquisition unaffected; heartbeat `miss=0 late=0ms` |
+| Release 90 s | release `1FD4AF7D…D747` | 902 lines without gap, `per=100..100`, 0 overruns; VREF+ 3 313.4 mV, VDDCORE 1 346.7 ± 0.2 mV, `t_adc` 32.39 °C, `t_dts` 33 °C; heartbeat `miss=0 late=0ms` |
+
+Minimum free stack (bytes, of the allocation): debug: heartbeat 436 / 1 536, usb_log_tx 1 404 /
+2 048, usb_data_tx 1 400 / 2 048, usb_mgr 520 / 1 024 (after a recovery), adc_tlm 628 / 2 048.
+Release: 524, 1 524, 1 528, 868, 764.
+
+Not exercised on hardware: the ADC overrun, DMA error and block-timeout restart paths (no fault
+occurred; forcing one needs a debugger session or a test build), and a cable pull, since the USB
+code did not change (§5 of usb-transmission-architecture.md applies).
+
+`dts_n` advances by 0, 1 or 2 between some consecutive lines in the debug build: TIM26 and TIM15
+run free with a fixed phase, and a DTS completion close to a block boundary falls before or after
+the task reads the counter. The DTS period itself is 100 ms (`per=100..100`).

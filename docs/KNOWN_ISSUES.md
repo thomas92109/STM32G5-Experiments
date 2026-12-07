@@ -15,6 +15,9 @@ production use of this implementation; **E** = acceptable for this controlled Nu
 | 7 | `.settings/exported-files.json` timestamp changes when CubeMX2 rewrites a file | I | accepted |
 | 8 | DebugMCP endpoint is unauthenticated (loopback only) | I | accepted, see AGENTS.md §10 |
 | 9 | Two CDC ACM ports share one USB device stack (since 2026-12-03) | E | by design; see below |
+| 10 | DTS calibration clock 1.10 MHz with PCLK 140 MHz: RM0514 requires < 1 MHz | E | open; maximum divider 127 set, decision pending (§10) |
+| 11 | `stm32g5xx_ll_adc.h`: `LL_ADC_TEMPSENSOR_CAL2_TEMP` = 110 °C, datasheet says 140 °C | E | worked around in `adc_telemetry.c`; report to ST |
+| 12 | Generated DMA node in undefined linker section `non_cacheable_area` (orphan) | I | harmless, see §12 |
 
 **#9 details.** Issues #1–#3 apply to each port separately: a write timeout latches the fault of
 that port only (transfer semaphores are per endpoint, the write mutex per CDC instance; from the
@@ -157,3 +160,42 @@ fault, the USBX device subsystem is restarted (usb-transmission-architecture.md 
 covers the cable pull during transmission (5 of 5 recoveries on hardware). A single latched
 port still needs the other port to latch too, or an MCU reset: e.g. a cable pull while only one
 port is transmitting, or a reconnect before the idle port's next write.
+
+## 10. DTS calibration clock above 1 MHz (E)
+
+RM0514 Rev 1 §27.3.6 and the `DTS_CFGR1.HSREF_CLK_DIV` description (Sidekick KB, native MCP):
+during the calibration that starts every measurement, the counter clock must be below 1 MHz;
+with PCLK as reference the DTS prescaler divides by at most 127. PCLK1 is 140 MHz here
+(SYSCLK 280 MHz, APB1 /2), so the best possible value is 140 MHz / 127 = **1.10 MHz**.
+CubeMX2 defaulted to division 1 (no divider, 140 MHz); ST's own example
+`dts/get_temperature_trigger_hw_it` for NUCLEO-G564RE (eSW 12967, STM32CubeG5 `55256c5`) also
+uses division 1 at PCLK1 140 MHz. This project sets 127 via CubeMX2 (closest to the requirement
+without touching the system clocks).
+
+Observed on hardware: DTS 33 °C versus the calibrated analog sensor 32.4–32.9 °C (difference
+−0.2 to −0.6 °C), within the DTS total error of −7 to +2 °C (DS14920). The effect of the 10 %
+excess is not quantified. Options that meet the requirement, not implemented (need a decision):
+(a) LSE as DTS reference (needs LSE enabled; board fit to verify, UM3659 not retrieved), or
+(b) PCLK1 ≤ 127 MHz (APB1 /4 = 70 MHz; affects every APB1 peripheral and timer clock).
+
+## 11. TS_CAL2 temperature in the LL header (E)
+
+DS14920 Rev 1 Table 77: TS_CAL2 is acquired at **140 °C** (TS_CAL1 at 30 °C, VDDA 3.3 V). The
+installed `stm32g5xx_ll_adc.h` (HAL2 2.0.0) defines `LL_ADC_TEMPSENSOR_CAL2_TEMP` = 110 °C, so
+`LL_ADC_CALC_TEMPERATURE()` would overestimate the slope span. The board confirms the datasheet:
+TS_CAL1 = 812, TS_CAL2 = 1101, i.e. 289 LSB = 2.12 mV/°C over 110 °C (typ 2 mV/°C); with 110 °C it
+would be 2.9 mV/°C. `adc_telemetry.c` uses its own 30/140 °C constants and does not call
+`LL_ADC_CALC_TEMPERATURE()`; the vendor header is not modified. At room temperature the two
+choices differ by about 0.8 °C (32.8 °C versus 32.0 °C), more at higher temperatures. Report to ST.
+
+## 12. Generated DMA node in an undefined section (I)
+
+CubeMX2 1.2.0 declares the ADC DMA linked-list node in `generated/hal/mx_adc1.c` with
+`__attribute__((section("non_cacheable_area")))`. The project linker script
+(`user_modifiable/Device/STM32G564RET3/stm32g564xe_flash.ld`) defines no such output section, so
+GNU ld places the 36-byte orphan between `.data` and `.bss` in SRAM, with a 36-byte unused load
+image in flash, outside the start-up copy and zero ranges. No warning is emitted. The node is
+fully written by `HAL_DMA_SetConfigPeriphLinkedListCircularXfer()` before use, and DCACHE is
+disabled, so the behaviour is correct. If DCACHE is enabled later, a real non-cacheable region
+(linker section plus MPU region) is required; that is an RTE linker-script change to record in
+MANUAL_STEPS.md.
