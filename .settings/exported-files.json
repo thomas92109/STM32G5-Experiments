@@ -1,7 +1,7 @@
 {
   "disclaimer": "Do not modify this file as it is used by STM32CubeMX2 to determine what and how to update your project with new configuration",
   "version": "1.0.0",
-  "timestamp": "2026-12-07T07:20:51.760Z",
+  "timestamp": "2026-12-07T08:36:06.886Z",
   "files": [
     {
       "fileGroup": "project_file",
@@ -615,7 +615,7 @@
       "fileGroup": "generated",
       "checksum": {
         "algo": "sha256",
-        "digest": "b18c79a7135dbfaa7854aca3f40c48b3ee7df9348fc5c5a1fc60c182000f216d"
+        "digest": "721616b2d92ada3b8a1aad328f0b44187bc00bc29c64083613f38924dc13b4fb"
       },
       "file": "generated/middleware/ux_stm32_device_descriptors_config.h"
     },

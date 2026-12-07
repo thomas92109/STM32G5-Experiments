@@ -43,8 +43,8 @@ extern "C" {
 #define USBD_VENDOR_ID                          4617
 #define USBD_PRODUCT_ID                         1
 #define USBD_LANG_ID_STRING                     1033
-#define USBD_MANUFACTURER_STRING                "NUCLEO-G5 Development"
-#define USBD_PRODUCT_STRING                     "NUCLEO-G564RE Log and Telemetry"
+#define USBD_MANUFACTURER_STRING                "Spectral Labs"
+#define USBD_PRODUCT_STRING                     "STM32G5 Telemetry"
 #define USBD_SERIAL_NUMBER_STRING               "000000000000000000000000"
 #define USBD_MAX_POWER                          50
 #define USBD_FRAMEWORK_MAX_LENGTH               200U

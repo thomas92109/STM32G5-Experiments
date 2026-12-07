@@ -4727,8 +4727,8 @@ solution:
                         "usbd_framework_max_desc_sz": 200,
                         "usbd_vid": 4617,
                         "usbd_pid": 1,
-                        "usbd_manufacturer_string": "NUCLEO-G5 Development",
-                        "usbd_product_string": "NUCLEO-G564RE Log and Telemetry",
+                        "usbd_manufacturer_string": "Spectral Labs",
+                        "usbd_product_string": "STM32G5 Telemetry",
                         "usbd_langid_string": "1033",
                         "usbd_serial_number": "000000000000000000000000",
                         "usbd_max_power": 50

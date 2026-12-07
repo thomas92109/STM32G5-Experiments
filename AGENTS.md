@@ -118,6 +118,30 @@ CubeMX2 1.2.0 generates exactly one CDC ACM class instance. The firmware exposes
   regeneration (`pma-bdt-reservation`).
 - Documented in `docs/MANUAL_STEPS.md` and `docs/baseline-configuration.md` §14.
 
+#### App-owned USB string framework (approved 2026-12-07)
+
+The ST descriptor library takes the serial number from a compile-time macro and CubeMX2
+1.2.0 has no interface-string setting, so the USBX **string framework** is user-owned
+(part of the app-owned device initialization above; no generated or vendor file changes):
+
+- `app/Src/usb_identity.c` builds it once (`usb_identity_init()`, called by
+  `usb_device_init()`) and `app/Src/usb_device.c` passes it to
+  `ux_device_stack_initialize()` instead of the library's framework, also on every USBX
+  subsystem recovery. The library still builds the device and configuration descriptors.
+- **Serial number** (index 3) = full 96-bit MCU UID from `HAL_GetDeviceUniqueID()`,
+  24 uppercase hex digits; CubeMX2 `usbd_serial_number` is a 24-zero placeholder only.
+- **Interface strings** (index 4 onwards, one per function) are defined in
+  `app/Inc/usb_identity.h` and set through `i_interface` of the interface handles.
+- **VID, PID, manufacturer, product and language ID stay CubeMX2 settings** (USBX
+  `device_descriptor_config`); the framework uses only the generated macros. Never
+  hard-code them in `app/`.
+- **Manufacturer string default: `Spectral Labs`** for every project of this family.
+  The **product string is chosen per project** (here `STM32G5 Telemetry`), also in CubeMX2.
+- VID/PID 0x1209:0x0001 (pid.codes test PID) is approved for private in-house development
+  only (2026-12-07; KNOWN_ISSUES #13). Replace it before any device leaves the lab.
+- Standard, porting checklist and host verification (`tools/usb_ports.py`):
+  `docs/usb-device-identity.md`.
+
 DTR changes need no patch: each TX task reads them through the public
 `UX_SLAVE_CLASS_CDC_ACM_IOCTL_GET_LINE_STATE`.
 - Put all custom application code in **separate user-owned files** under

@@ -18,8 +18,8 @@ production use of this implementation; **E** = acceptable for this controlled Nu
 | 10 | DTS calibration clock 1.10 MHz with PCLK 140 MHz: RM0514 requires < 1 MHz | E | **accepted** for this experimental project (2026-12-06); specification violation retained and documented (§10) |
 | 11 | `stm32g5xx_ll_adc.h`: `LL_ADC_TEMPSENSOR_CAL2_TEMP` = 110 °C, datasheet says 140 °C | E | worked around in `adc_telemetry.c`; report to ST |
 | 12 | Generated DMA node in undefined linker section `non_cacheable_area` (orphan) | I | harmless, see §12 |
-| 13 | USB VID/PID 0x1209:0x0001 is the pid.codes test PID: in-house testing only, not unique | **P** | replace before any device leaves the lab (§13) |
-| 14 | Windows composite-device identification: generic COM friendly names, PySerial gaps | I | worked around by `tools/usb_ports.py` (§14) |
+| 13 | USB VID/PID 0x1209:0x0001 is the pid.codes test PID: in-house testing only, not unique | **P** | approved 2026-12-07 for private in-house development; replace before any device leaves the lab (§13) |
+| 14 | Windows composite-device identification: generic COM friendly names, PySerial gaps | I | worked around by `tools/usb_ports.py` (reads the USB strings through the hub, §14) |
 
 **#9 details.** Issues #1–#3 apply to each port separately: a write timeout latches the fault of
 that port only (transfer semaphores are per endpoint, the write mutex per CDC instance; from the
@@ -213,7 +213,8 @@ it to their device while they're testing in-house, but it MUST NOT be used on an
 will be redistributed, sold, or manufactured" (https://pid.codes/1209/0001/). Other devices may
 use the same ID, so host software must select the device by serial number and interface, not
 by VID/PID alone. Replacement options and sources: [usb-device-identity.md](usb-device-identity.md)
-§3. Only the two CubeMX2 parameters change.
+§3. Only the two CubeMX2 parameters change. The user approved this ID for private in-house
+development on 2026-12-07.
 
 ## 14. Windows composite-device identification (I)
 
@@ -222,5 +223,7 @@ Observed with the inbox usbccgp/usbser drivers (Windows 11) and PySerial 3.5: ev
 function instance IDs do not contain the serial number (only the parent does); PySerial reports
 `manufacturer` = `Microsoft`, `product`/`interface` = `None`, and no `location` for interface 0;
 COM numbers belong to the VID/PID/serial instance (COM4/COM5 → COM6/COM7 after the VID/PID/serial
-change; the old instances remain as non-present devices). Details and the host-side workaround
+change; the old instances remain as non-present devices); `DEVPKEY_Device_Manufacturer` is the
+INF provider. Since 2026-12-07 `tools/usb_ports.py` reads the real manufacturer and product strings
+from the device descriptors through the parent hub. Details and the host-side workaround
 (`tools/usb_ports.py`): [usb-device-identity.md](usb-device-identity.md) §4.

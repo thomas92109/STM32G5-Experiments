@@ -1,7 +1,7 @@
 # USB device identity: standard for STM32 USBX projects
 
-Status: implemented and hardware-verified on NUCLEO-G564RE, 2026-12-06 (branch
-`feature/internal-adc-telemetry`). Applies to every STM32 project in this workspace family that
+Status: implemented and hardware-verified on NUCLEO-G564RE, 2026-12-06; manufacturer/product
+strings changed and re-verified 2026-12-07 (release `v0.3.0`). Applies to every STM32 project in this workspace family that
 uses CubeMX2 + USBX device classes. Source tags as in
 [baseline-configuration.md](baseline-configuration.md): **[src]** installed sources, **[MX2]**
 CubeMX2 CLI, **[MCP-sidekick]** ST knowledge base (native MCP), **[web]** web search/fetch,
@@ -23,9 +23,12 @@ CubeMX2 CLI, **[MCP-sidekick]** ST knowledge base (native MCP), **[web]** web se
 4. **Every function gets a descriptive interface string** (`iInterface` of all its
    interfaces). CubeMX2 1.2.0 has no setting for it, so the strings are defined in one
    user-owned header (`app/Inc/usb_identity.h`).
-5. **VID/PID must be legitimately allocated** (section 3). Never invent a PID under another
+5. **Manufacturer string = `Spectral Labs`** (default for every project of this family).
+   **Product string = per project**, short and descriptive (here `STM32G5 Telemetry`). Both are
+   set in CubeMX2 (rule 3), never in application code.
+6. **VID/PID must be legitimately allocated** (section 3). Never invent a PID under another
    company's VID.
-6. The identity is built once and reused for every USBX (re)initialization, so the serial number
+7. The identity is built once and reused for every USBX (re)initialization, so the serial number
    stays the same across MCU resets and USB subsystem recovery.
 
 ## 2. Implementation (this project)
@@ -33,7 +36,7 @@ CubeMX2 CLI, **[MCP-sidekick]** ST knowledge base (native MCP), **[web]** web se
 | Item | Where | How |
 |---|---|---|
 | VID / PID | CubeMX2 USBX `usbd_vid` = 4617 (0x1209), `usbd_pid` = 1 (0x0001) | ST descriptor library builds the device descriptor from the generated macros |
-| Manufacturer / product | CubeMX2 `usbd_manufacturer_string` = `NUCLEO-G5 Development`, `usbd_product_string` = `NUCLEO-G564RE Log and Telemetry`, language 1033 (0x0409) | string indices 1 and 2 (fixed by the library) |
+| Manufacturer / product | CubeMX2 `usbd_manufacturer_string` = `Spectral Labs` (family default), `usbd_product_string` = `STM32G5 Telemetry` (this project), language 1033 (0x0409) | string indices 1 and 2 (fixed by the library) |
 | Serial number | `app/Src/usb_identity.c` | `HAL_GetDeviceUniqueID()`; string = hex(UID[95:64]) hex(UID[63:32]) hex(UID[31:0]), i.e. the 96-bit UID as one number, most significant word first; string index 3 (fixed by the library) |
 | CubeMX2 `usbd_serial_number` | `000000000000000000000000` | placeholder only: the library still compiles it into its own string framework, which the application does not pass to USBX |
 | Interface strings | `app/Inc/usb_identity.h`: index 4 `NUCLEO-G564RE Debug Log`, index 5 `NUCLEO-G564RE ADC Telemetry` | `i_interface` of both interfaces of each CDC ACM function (`app/Src/usb_device.c`; for the first function the ST library's exported `cdc_acm_interface[]` handles) |
@@ -58,8 +61,9 @@ Cost (map files): `usb_identity.o` 558 B (release) / 712 B (debug); static RAM +
 
 ### Porting checklist for a new project
 
-1. CubeMX2: set the five USBX `device_descriptor_config` parameters (section 1, rule 3) and the
-   serial placeholder to 24 zeros; regenerate.
+1. CubeMX2: set the five USBX `device_descriptor_config` parameters (section 1, rules 3 and 5:
+   manufacturer `Spectral Labs`, a product string for the new project) and the serial
+   placeholder to 24 zeros; regenerate.
 2. Copy `app/Inc/usb_identity.h` and `app/Src/usb_identity.c`; edit only the interface
    strings and indices (one index per function, starting at 4).
 3. In the USBX device initialization: set `i_interface` of each interface handle before
@@ -84,21 +88,34 @@ Cost (map files): `usb_identity.o` 558 B (release) / 712 B (debug); static RAM +
 | ST example PIDs (0x0483:0x5710 default of CubeMX2, 0x5740 VCP …) | assigned by ST to ST's own demonstration firmware; no published permission for use in other devices was found | – |
 
 **Decision for this project (development only):** 0x1209:0x0001, the only option with an explicit
-published permission for in-house testing. `usb_identity.h` carries the required warning. Before
+published permission for in-house testing; approved by the user on 2026-12-07 for private in-house
+development. `usb_identity.h` carries the required warning. Before
 any device leaves the lab, replace it (ST sublicence, pid.codes PID for an open-source project,
 or own VID) — change only the two CubeMX2 parameters and regenerate. Recorded as
 [KNOWN_ISSUES.md](KNOWN_ISSUES.md) #13.
 
 ## 4. Host verification
 
-`tools/usb_ports.py` (PySerial ≥ 3.5) lists the device's COM ports with VID, PID, serial
-number, USB interface number and role:
+`tools/usb_ports.py` (PySerial ≥ 3.5, otherwise only the Python standard library) lists the
+device's COM ports with VID, PID, serial number, the manufacturer and product strings of the parent
+USB device, USB interface number, role and interface string [hw, 2026-12-07]:
 
 ```
 $ python tools/usb_ports.py
-{"device": "COM6", "vid": "1209", "pid": "0001", "serial": "363733353434510F002B002F", "interface": 0, "role": "debug", "interface_name": null}
-{"device": "COM7", "vid": "1209", "pid": "0001", "serial": "363733353434510F002B002F", "interface": 2, "role": "data", "interface_name": null}
+{"device": "COM6", "vid": "1209", "pid": "0001", "serial": "363733353434510F002B002F", "manufacturer": "Spectral Labs", "product": "STM32G5 Telemetry", "interface": 0, "role": "debug", "interface_name": "NUCLEO-G564RE Debug Log", "strings": "usb"}
+{"device": "COM7", "vid": "1209", "pid": "0001", "serial": "363733353434510F002B002F", "manufacturer": "Spectral Labs", "product": "STM32G5 Telemetry", "interface": 2, "role": "data", "interface_name": "NUCLEO-G564RE ADC Telemetry", "strings": "usb"}
 ```
+
+Where the values come from (`strings` field):
+
+| System | Manufacturer / product | Interface number / string | `strings` |
+|---|---|---|---|
+| Windows | device descriptor and string descriptors (language 0x0409) of the parent USB device, read through its hub with `IOCTL_USB_GET_DESCRIPTOR_FROM_NODE_CONNECTION` (as USBView does; read-only, no reset; worked without administrator rights here). Path: COM port → function instance (registry) → parent composite device → parent hub (`CM_Get_Parent`); port number = `CM_DRP_ADDRESS`; hub path = its `GUID_DEVINTERFACE_USB_HUB` interface | registry `MI_nn` key; `DEVPKEY_Device_BusReportedDeviceDesc` of the function | `usb` |
+| Windows, IOCTL failed | manufacturer `null`; product = bus-reported description of the parent device (= USB product string) | as above | `pnp` |
+| Linux | PySerial `manufacturer` / `product`, read from sysfs (`/sys/bus/usb/devices/<dev>/manufacturer`, `product`) | `location` suffix `…:1.<n>`; PySerial `interface` (sysfs `interface`) | `pyserial` |
+| other | the same PySerial fields, where the platform provides them | | `pyserial` |
+
+Linux and macOS paths are not tested on hardware (general PySerial knowledge).
 
 Select a port in scripts by **serial number + role**, never by COM number.
 
@@ -106,7 +123,7 @@ Windows PnP view (`Get-PnpDevice`, `DEVPKEY_Device_BusReportedDeviceDesc`) [hw]:
 
 | Instance | Service | Bus-reported description | Friendly name |
 |---|---|---|---|
-| `USB\VID_1209&PID_0001\363733353434510F002B002F` | usbccgp | NUCLEO-G564RE Log and Telemetry | – |
+| `USB\VID_1209&PID_0001\363733353434510F002B002F` | usbccgp | STM32G5 Telemetry | USB Composite Device |
 | `USB\VID_1209&PID_0001&MI_00\8&1C98D0BF&0&0000` | usbser | NUCLEO-G564RE Debug Log | USB Serial Device (COM6) |
 | `USB\VID_1209&PID_0001&MI_02\8&1C98D0BF&0&0002` | usbser | NUCLEO-G564RE ADC Telemetry | USB Serial Device (COM7) |
 
@@ -122,8 +139,10 @@ Windows PnP view (`Get-PnpDevice`, `DEVPKEY_Device_BusReportedDeviceDesc`) [hw]:
 3. **PySerial 3.5 on Windows** reports `manufacturer` = `Microsoft` (driver provider, not the
    USB manufacturer string), `product` = `None`, `interface` = `None`, `description` = the
    friendly name, and `hwid` without the interface number. `location` (`…:x.<n>`) was missing
-   for interface 0 on this host (also with the earlier firmware). Hence `tools/usb_ports.py`
-   reads the interface number from the device registry key (`…\VID_vvvv&PID_pppp&MI_nn\…\Device
+   for interface 0 on this host (also with the earlier firmware). `DEVPKEY_Device_Manufacturer`
+   is the INF provider, never the USB manufacturer string. Hence `tools/usb_ports.py` reads the
+   USB strings from the device itself through the hub (table above) and the interface number from
+   the device registry key (`…\VID_vvvv&PID_pppp&MI_nn\…\Device
    Parameters\PortName`).
 4. **COM numbers follow the device instance (VID + PID + serial number).** The board appeared as
    COM4/COM5 with 0x0483:0x5710 and serial `000000000001`, and as COM6/COM7 after the change. With
@@ -132,9 +151,9 @@ Windows PnP view (`Get-PnpDevice`, `DEVPKEY_Device_BusReportedDeviceDesc`) [hw]:
    instances stay registered as non-present devices; remove them in Device Manager (show hidden
    devices) to free COM4/COM5.
 5. **Identification strings are read at enumeration.** After changing VID/PID the device
-   enumerated as a new device without any manual step. If only strings change under an unchanged
-   VID/PID/serial, Windows may keep showing cached properties until the device is removed and
-   re-plugged (general knowledge, not tested).
+   enumerated as a new device without any manual step. After changing only the manufacturer and
+   product strings (same VID/PID/serial, 2026-12-07), the bus-reported descriptions showed the new
+   product string after flashing and re-enumeration, without removing the device [hw].
 
-Not tested: Linux/macOS (there PySerial reports `interface` from the interface string and
-`location` `…:1.<n>`; general knowledge).
+Not tested: Linux/macOS (there PySerial reports `manufacturer`, `product` and `interface` from
+sysfs and `location` `…:1.<n>`; general knowledge).

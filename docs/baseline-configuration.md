@@ -532,7 +532,7 @@ calibration clock is accepted for this experimental project (KNOWN_ISSUES #10, d
 | Area | Change | How |
 |---|---|---|
 | USBX | `usbd_vid` 1155 → **4617 (0x1209)**, `usbd_pid` 22288 → **1 (0x0001)** (pid.codes test PID, development only) | CubeMX2 CLI |
-| USBX | `usbd_manufacturer_string` → `NUCLEO-G5 Development`, `usbd_product_string` → `NUCLEO-G564RE Log and Telemetry` | CubeMX2 CLI |
+| USBX | `usbd_manufacturer_string` → `NUCLEO-G5 Development`, `usbd_product_string` → `NUCLEO-G564RE Log and Telemetry` (superseded 2026-12-07, §17) | CubeMX2 CLI |
 | USBX | `usbd_serial_number` → 24 zeros (placeholder, not sent) | CubeMX2 CLI |
 | Serial number | 96-bit UID via `HAL_GetDeviceUniqueID()`, 24 hex digits | `app/Src/usb_identity.c` |
 | Interface strings | index 4 `NUCLEO-G564RE Debug Log` (interfaces 0/1), index 5 `NUCLEO-G564RE ADC Telemetry` (interfaces 2/3) | `app/Inc/usb_identity.h`, `app/Src/usb_device.c` |
@@ -565,3 +565,44 @@ Hardware results (2026-12-06, PySerial 3.5 in an isolated venv, Windows 11):
 Minimum free stack (bytes): debug: heartbeat 444, usb_log_tx 1 408, usb_data_tx 1 404, usb_mgr 520
 (after recovery), adc_tlm 628; release: 492, 1 520, 1 524, 868, 780. FreeRTOS heap
 `rtos=15400/15400`.
+
+## 17. USB manufacturer/product strings, release v0.3.0 (2026-12-07)
+
+User decisions (2026-12-07): VID/PID 0x1209:0x0001 approved for private in-house development
+(KNOWN_ISSUES #13); manufacturer `Spectral Labs` is the default for this project family, the
+product string is chosen per project. Rules: AGENTS.md §2 "App-owned USB string framework";
+standard: [usb-device-identity.md](usb-device-identity.md). DTS clock, VID/PID, memory
+allocations and acquisition architecture unchanged.
+
+| Area | Change | How |
+|---|---|---|
+| USBX | `usbd_manufacturer_string` → **`Spectral Labs`**, `usbd_product_string` → **`STM32G5 Telemetry`** | CubeMX2 CLI (`sw-config set-parameter-value`, `project save`) |
+| Generated | `ux_stm32_device_descriptors_config.h`: `USBD_MANUFACTURER_STRING`, `USBD_PRODUCT_STRING` (only change besides the `exported-files.json` checksum/timestamp) | `pwsh tools/regenerate.ps1` |
+| Unchanged | serial number (96-bit UID), interface strings (indices 4/5), `app/` code | – |
+| Host tool | `tools/usb_ports.py`: manufacturer/product of the parent USB device (Windows: hub descriptor request; Linux: PySerial/sysfs), interface string, `strings` source field | Python standard library + PySerial |
+
+Build: 0 warnings (debug, release). A second regeneration left the working tree unchanged; clean
+rebuilds were bit-identical. Tested images (built from the committed content): debug
+`64A49A9C…824057`, release `95806241…E1205E`.
+
+| Build | Flash | RAM (static) |
+|---|---|---|
+| debug `-O0` | 97 816 B (18.7 %) | 54 412 B (47.4 %) |
+| release `-Os` | 57 528 B (11.0 %) | 54 372 B (47.4 %) |
+
+(−52 B flash and −24 B RAM against §16, from the shorter strings in the library's and the
+application's string frameworks.) FreeRTOS heap 16 384 B, newlib heap 4 096 B, main stack
+1 024 B, task stacks unchanged.
+
+Hardware results (2026-12-07, Windows 11, PySerial 3.5):
+
+| Test | Result |
+|---|---|
+| `tools/usb_ports.py` (debug and release image) | COM6: manufacturer `Spectral Labs`, product `STM32G5 Telemetry`, serial `363733353434510F002B002F`, interface 0, role debug, "NUCLEO-G564RE Debug Log"; COM7: same device strings and serial, interface 2, role data, "NUCLEO-G564RE ADC Telemetry"; `strings` = `usb` (read from the device descriptors); exit 0 |
+| Windows PnP | parent `USB\VID_1209&PID_0001\363733353434510F002B002F` (usbccgp) bus-reported description `STM32G5 Telemetry`; functions MI_00/MI_02 unchanged (COM6/COM7); new strings visible without removing the device |
+| Telemetry 60 s, debug | 602 consecutive CSV lines, `t_ms` step 100 ms, block step 1, 0 overruns/DMA errors/restarts; heartbeat `miss=0 late=0ms`; `sn=` matches |
+| Both ports stalled 15 s (debug) | no latch (`to=0`): the Windows usbser buffers absorbed the data; telemetry continuous, heartbeat `miss=0`. USBX recovery itself is unchanged since §16 (passed there) |
+| Telemetry 60 s, release (after reset by programming) | same identity, COM numbers and roles; 602 consecutive lines; 0 overruns; heartbeat `miss=0 late=0ms` |
+
+Minimum free stack (bytes): debug: heartbeat 444, usb_log_tx 1 408, usb_data_tx 1 412, usb_mgr
+744, adc_tlm 628; release: 500, 1 528, 1 524, 868, 764. FreeRTOS heap `rtos=15400/15400`.
