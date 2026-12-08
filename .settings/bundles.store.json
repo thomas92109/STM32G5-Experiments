@@ -38,11 +38,11 @@
     },
     {
       "name": "cmake",
-      "version": "4.0.1+st.3"
+      "version": "4.4.3+st.1"
     },
     {
       "name": "ninja",
-      "version": "1.13.1+st.1"
+      "version": "1.13.2+st.1"
     },
     {
       "name": "gnu-tools-for-stm32",
@@ -50,7 +50,7 @@
     },
     {
       "name": "st-arm-clangd",
-      "version": "19.1.2+st.3"
+      "version": "23.1.0+st.3"
     },
     {
       "name": "stlink-gdbserver",

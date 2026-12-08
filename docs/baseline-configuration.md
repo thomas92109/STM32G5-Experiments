@@ -24,8 +24,9 @@ Source tags: **[MX2]** CubeMX2 CLI output · **[gen]** generated code in this re
 | `freertos` pack → FreeRTOS kernel | 2.2.0 → 11.3.1 | **MIT** (pack `LICENSE.md`: Amazon, Arm, STMicroelectronics) |
 | `usbx` pack → USBX | 2.2.0 → 6.5.1 | **MIT** (pack `LICENSE.md`: eclipse-threadx/usbx_STM32, USBX) |
 | `syscalls` | 2.0.2 | – |
-| GNU Arm GCC (bundle) | 14.3.1+st.2 | – |
-| CMake / Ninja (bundles) | 4.0.1+st.3 / 1.13.1+st.1 | – |
+| GNU Arm GCC (bundle) | 14.3.1+st.2 (15.3.1 available, held: CubeMX2 1.2.0 generates `GCC.14.3.1.cmake`, §19) | – |
+| CMake / Ninja (bundles) | 4.4.3+st.1 / 1.13.2+st.1 (until 2026-12-08: 4.0.1+st.3 / 1.13.1+st.1) | – |
+| st-arm-clangd (bundle, editor only) | 23.1.0+st.3 (until 2026-12-08: 19.1.2+st.3) | – |
 
 The packs were installed with user approval through `mx middleware enable-middleware`
 (FreeRTOS, USBX). The installed tool versions are locked per platform in `.settings/bundles-lock.store.json`.
@@ -735,3 +736,23 @@ Assessment:
 - Not tested on hardware: the start-up failure path (it would need SB21 refitted, which must not
   be combined with VREFBUF firmware); covered by code review only. Different board than §15–§17,
   so absolute values (UID, COM10/COM9, VREFINT_CAL 1523, TS_CAL 815/1103) differ.
+
+## 19. Tool-bundle update (2026-12-08)
+
+User decision: update the project's tool bundles (test project). STM32Cube Agentic AI contexts
+were already at the newest online versions (`cube bundle list-online`, `machine-bootstrap
+--dry-run`: no update; `doctor`: all ready, VS Code extensions present).
+
+| Bundle (project lock `.settings/bundles.store.json`) | Before | After | Note |
+|---|---|---|---|
+| `cmake` | 4.0.1+st.3 | **4.4.3+st.1** | `cube bundle install --project` (per-bundle update; `cube bundle update --project <bundles>` refuses partial updates) |
+| `ninja` | 1.13.1+st.1 | **1.13.2+st.1** | same |
+| `st-arm-clangd` | 19.1.2+st.3 | **23.1.0+st.3** | editor only, no build effect |
+| `gnu-tools-for-stm32` | 14.3.1+st.2 | 14.3.1+st.2 (**held**) | 15.3.1+st.1 is online, but the CubeMX2 1.2.0 generated `CMakePresets.json` selects `GCC.14.3.1.cmake` (bundle `gnu-tools-for-stm32-14_3_1-description`); switch only with a CubeMX2 version that generates for GCC 15 |
+| `node`, `programmer`, `stlink-gdbserver`, `stm32cubemx-application` | 24.22.1, 2.24.0, 7.14.0, 1.2.0 | unchanged | already newest online |
+
+Verification: `cube cmake --version` 4.4.3, `cube ninja --version` 1.13.2; `--fresh` configure of
+both presets (compiler identification GNU 14.3.1), clean builds with 0 warnings; ELFs
+**bit-identical** to v0.4.0 (debug `94F32BB2…3FC64C`, release `28C912E2…12ECCD`), so no hardware
+retest is needed. CubeMX2 does not track `bundles.store.json` (`exported-files.json`), so
+regeneration does not revert the pins.

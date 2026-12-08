@@ -217,8 +217,10 @@ without explicit user authorization in the current session.**
 
 ## 7. Build
 
-- Build only with ST's bundles through `cube cmake` (4.0.1), which drives Ninja
-  1.13.1 and GCC 14.3.1, or through the `cube-agentic-ai-build` context. Never
+- Build only with ST's bundles through `cube cmake` (4.4.3), which drives Ninja
+  1.13.2 and GCC 14.3.1, or through the `cube-agentic-ai-build` context. Tool
+  versions are pinned in the project lock `.settings/bundles.store.json`; keep GCC
+  at the version CubeMX2 generates for (`CMakePresets.json` → `GCC.14.3.1.cmake`). Never
   use the `cmake` first on `PATH` (Nordic NCS CMake 3.21; CubeMX2 projects need
   ≥ 3.30), nor `ninja`/`arm-none-eabi-*` directly.
 - Follow ST's build security policy: workspace trust before the first
