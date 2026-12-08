@@ -46,13 +46,14 @@
 #define ADC_TLM_RETRY_DELAY_MS   1000U /* delay between failed start attempts        */
 
 /* Start-up steps, reported as last_failed_step. */
-#define STEP_ADC_START      1U
-#define STEP_ADC_CALIBRATE  2U
-#define STEP_ADC_DMA_START  3U
-#define STEP_TIM15_START    4U
-#define STEP_DTS_START      5U
-#define STEP_TIM26_START    6U
-#define STEP_DONE           7U
+#define STEP_VREFBUF_CHECK  1U   /* VREFBUF internal reference enabled and ready */
+#define STEP_ADC_START      2U
+#define STEP_ADC_CALIBRATE  3U
+#define STEP_ADC_DMA_START  4U
+#define STEP_TIM15_START    5U
+#define STEP_DTS_START      6U
+#define STEP_TIM26_START    7U
+#define STEP_DONE           8U
 
 /* Sequencer ranks (CubeMX2 ADC12.ADC1 reg_sequencer 0..2). */
 #define RANK_VREFINT  0U
@@ -94,7 +95,13 @@ static uint16_t s_vrefint_cal;
 static uint16_t s_ts_cal1;
 static uint16_t s_ts_cal2;
 
-static uint32_t s_start_step = STEP_ADC_START;  /* next start-up step to run */
+/* ADC reference: VREF+ is driven by VREFBUF (CubeMX2 VREFBUF INT_VOLTAGE_REF; board
+   modification: SB21 removed so that VREF+ is no longer tied to VDD). The conversions use the
+   configured VREFBUF voltage; VREFINT is still converted as a plausibility check only. */
+static uint32_t s_vref_mv;     /* nominal VREFBUF output, from the configured voltage scale */
+static uint32_t s_vref_trim;   /* VREFBUF trimming value (factory value for that scale)     */
+
+static uint32_t s_start_step = STEP_VREFBUF_CHECK;  /* next start-up step to run */
 static bool     s_header_pending = true;        /* send the CSV header before the next line */
 static uint32_t s_data_port_drops;              /* data-port drop counters at the last line */
 
@@ -220,6 +227,29 @@ static void adc_tlm_read_calibration(void)
                       && (s_ts_cal1 > 0U) && (s_ts_cal2 < 4095U) && (s_ts_cal2 > s_ts_cal1);
 }
 
+/* The generated mx_vrefbuf_init() ignores the result of HAL_VREFBUF_SetConfig() (VRR wait
+   with a 1 ms timeout), so the reference is checked here before the ADC is started: internal
+   mode, output ready (VRR) and a known voltage scale. No ADC data without a valid VREF+. */
+static hal_status_t adc_tlm_check_vrefbuf(void)
+{
+  if ((HAL_VREFBUF_GetMode(HAL_VREFBUF) != HAL_VREFBUF_MODE_INT_VOLTAGE_REF)
+      || (LL_VREFBUF_IsVREFReady(HAL_VREFBUF_GetLLInstance(HAL_VREFBUF)) == 0UL))
+  {
+    return HAL_ERROR;
+  }
+
+  switch (HAL_VREFBUF_GetVoltageScale(HAL_VREFBUF))
+  {
+    case HAL_VREFBUF_VOLTAGE_2_9V:   s_vref_mv = 2900U; break;
+    case HAL_VREFBUF_VOLTAGE_2_5V:   s_vref_mv = 2500U; break;
+    case HAL_VREFBUF_VOLTAGE_2_048V: s_vref_mv = 2048U; break;
+    case HAL_VREFBUF_VOLTAGE_1_8V:   s_vref_mv = 1800U; break;
+    default:                         return HAL_ERROR;
+  }
+  s_vref_trim = HAL_VREFBUF_GetTrimming(HAL_VREFBUF);
+  return HAL_OK;
+}
+
 /* Bounded start-up (HAL waits of microseconds to ~1 ms on HAL_GetTick()), resumable: a
    failed step is retried on the next call, completed steps are not repeated. */
 static bool adc_tlm_start(void)
@@ -231,6 +261,7 @@ static bool adc_tlm_start(void)
   {
     switch (s_start_step)
     {
+      case STEP_VREFBUF_CHECK: status = adc_tlm_check_vrefbuf(); break;
       case STEP_ADC_START:     status = HAL_ADC_Start(hadc); break;
       case STEP_ADC_CALIBRATE: status = HAL_ADC_Calibrate(hadc); break;
       case STEP_ADC_DMA_START:
@@ -292,8 +323,10 @@ static bool adc_tlm_send_header(void)
 {
   if (!usb_log_port_printf(USB_LOG_PORT_DATA,
                            "# adc_telemetry: ADC1 12-bit, TIM15 1000 seq/s, mean of %u seq per line; "
-                           "VREFINT_CAL=%u@%umV TS_CAL1=%u@%uC TS_CAL2=%u@%uC cal_valid=%u; DTS TIM26 10 Hz\r\n",
+                           "VREF+=VREFBUF %umV trim=%u; VREFINT_CAL=%u@%umV (check only) "
+                           "TS_CAL1=%u@%uC TS_CAL2=%u@%uC cal_valid=%u; DTS TIM26 10 Hz\r\n",
                            (unsigned int)ADC_TLM_SEQ_PER_BLOCK,
+                           (unsigned int)s_vref_mv, (unsigned int)s_vref_trim,
                            (unsigned int)s_vrefint_cal, (unsigned int)LL_ADC_VREFINT_CAL_VREF,
                            (unsigned int)s_ts_cal1, (unsigned int)ADC_TLM_TS_CAL1_TEMP_C,
                            (unsigned int)s_ts_cal2, (unsigned int)ADC_TLM_TS_CAL2_TEMP_C,
@@ -302,7 +335,7 @@ static bool adc_tlm_send_header(void)
     return false;
   }
   return usb_log_port_printf(USB_LOG_PORT_DATA,
-                             "t_ms,block,seq,vrefint_raw,vsense_raw,vddcore_raw,vref_mv,vddcore_mv,"
+                             "t_ms,block,seq,vrefint_raw,vsense_raw,vddcore_raw,vref_mv,vref_chk_mv,vddcore_mv,"
                              "t_adc_c,t_dts_c,dts_n,adc_ovr,dma_err,proc_ovr,restarts\r\n");
 }
 
@@ -327,18 +360,22 @@ static void adc_tlm_process_block(uint32_t half)
   const float vsense_raw  = (float)sum[RANK_VSENSE] / (float)ADC_TLM_SEQ_PER_BLOCK;
   const float vddcore_raw = (float)sum[RANK_VDDCORE] / (float)ADC_TLM_SEQ_PER_BLOCK;
 
-  float vref_mv    = NAN;
-  float vddcore_mv = NAN;
-  float t_adc_c    = NAN;
+  /* VREF+ = configured VREFBUF voltage (checked at start-up, step STEP_VREFBUF_CHECK). */
+  const float vref_mv = (float)s_vref_mv;
+
+  /* VDDCORE (ADC1 channel 17): RM0514 and DS14920 document no internal divider for this
+     channel, so V = DATA x VREF+ / full scale (plausibility checked on hardware). */
+  const float vddcore_mv = (vddcore_raw * vref_mv) / ADC_TLM_FULL_SCALE;
+
+  float vref_chk_mv = NAN;
+  float t_adc_c     = NAN;
 
   if (s_stats.cal_valid && (vrefint_raw > 0.0f))
   {
-    /* VREF+ = VREFINT_CAL x VREFINT_CAL_VREF / VREFINT_DATA (LL_ADC_CALC_VREFANALOG_VOLTAGE). */
-    vref_mv = ((float)s_vrefint_cal * (float)LL_ADC_VREFINT_CAL_VREF) / vrefint_raw;
-
-    /* VDDCORE (ADC1 channel 17): RM0514 and DS14920 document no internal divider for this
-       channel, so V = DATA x VREF+ / full scale (plausibility checked on hardware). */
-    vddcore_mv = (vddcore_raw * vref_mv) / ADC_TLM_FULL_SCALE;
+    /* Plausibility check only: VREF+ estimated from VREFINT and its factory calibration,
+       VREFINT_CAL x VREFINT_CAL_VREF / VREFINT_DATA (LL_ADC_CALC_VREFANALOG_VOLTAGE).
+       Not used for any conversion; compare with vref_mv. */
+    vref_chk_mv = ((float)s_vrefint_cal * (float)LL_ADC_VREFINT_CAL_VREF) / vrefint_raw;
 
     /* Two-point formula of LL_ADC_CALC_TEMPERATURE(), in floating point: data rescaled to
        the calibration VREF+, then the line through (TS_CAL1, 30 C) and (TS_CAL2, 140 C). */
@@ -396,12 +433,12 @@ static void adc_tlm_process_block(uint32_t half)
 
   bool sent = !s_header_pending
               && usb_log_port_printf(USB_LOG_PORT_DATA,
-                                     "%lu,%lu,%lu,%.2f,%.2f,%.2f,%.1f,%.1f,%.2f,%.0f,%lu,%lu,%lu,%lu,%lu\r\n",
+                                     "%lu,%lu,%lu,%.2f,%.2f,%.2f,%.0f,%.1f,%.1f,%.2f,%.0f,%lu,%lu,%lu,%lu,%lu\r\n",
                                      (unsigned long)(block_tick * portTICK_PERIOD_MS),
                                      (unsigned long)s_stats.blocks,
                                      (unsigned long)(block_event * ADC_TLM_SEQ_PER_BLOCK),
                                      (double)vrefint_raw, (double)vsense_raw, (double)vddcore_raw,
-                                     (double)vref_mv, (double)vddcore_mv, (double)t_adc_c, (double)t_dts_c,
+                                     (double)vref_mv, (double)vref_chk_mv, (double)vddcore_mv, (double)t_adc_c, (double)t_dts_c,
                                      (unsigned long)dts_n,
                                      (unsigned long)s_stats.adc_overruns, (unsigned long)s_stats.dma_errors,
                                      (unsigned long)s_stats.proc_overruns, (unsigned long)s_stats.restarts);

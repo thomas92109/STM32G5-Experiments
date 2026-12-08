@@ -983,6 +983,11 @@
       "name": "HAL_DMA_PROJECT_USE_HAL",
       "value": 1,
       "originator": "sw-config-semaphore"
+    },
+    "HAL_VREFBUF_PROJECT_USE_HAL": {
+      "name": "HAL_VREFBUF_PROJECT_USE_HAL",
+      "value": 1,
+      "originator": "sw-config-semaphore"
     }
   }
 }"""
@@ -2711,6 +2716,10 @@ solution:
     "DTS": {
       "driverConfigurationId": "72a8f53c-e880-480d-be78-c01f367e2cb3",
       "driverId": "STMicroelectronics::Device:STM32CubeMX2 Config:DTS"
+    },
+    "VREFBUF": {
+      "driverConfigurationId": "a508484d-0cea-4b6d-bcea-cd18060ebae5",
+      "driverId": "STMicroelectronics::Device:STM32CubeMX2 Config:VREFBUF"
     }
   }
 }"""
@@ -3230,6 +3239,30 @@ solution:
         "id": "008962dc-c0ed-40b1-874b-b5617bfdb8f9",
         "componentDescriptionId": "STMicroelectronics.stm32g5xx_hal_drivers.2.0.0$STMicroelectronics::Device:STM32 LL:DBGMCU@2.0.0#LL",
         "label": "STM32 LL:DBGMCU",
+        "expanded": true,
+        "userAdded": false
+      },
+      {
+        "$type": "http://st.com/schema/sw-composer#//MultiInstanceSWComponent",
+        "id": "ba438b2f-6eed-4d81-8826-6913d45c8314",
+        "componentDescriptionId": "STMicroelectronics.stm32g5xx_hal_drivers.2.0.0$STMicroelectronics::Device:STM32CubeMX2 Config:VREFBUF@2.0.0#HAL CORE Init and VREFBUF",
+        "label": "STM32CubeMX2 Config:VREFBUF",
+        "expanded": true,
+        "userAdded": true
+      },
+      {
+        "$type": "http://st.com/schema/sw-composer#//SWComponent",
+        "id": "9fa991f6-e4ef-499d-9fca-3c67bb3f79aa",
+        "componentDescriptionId": "STMicroelectronics.stm32g5xx_hal_drivers.2.0.0$STMicroelectronics::Device:STM32 HAL:VREFBUF@2.0.0#HAL VREFBUF",
+        "label": "STM32 HAL:VREFBUF",
+        "expanded": true,
+        "userAdded": false
+      },
+      {
+        "$type": "http://st.com/schema/sw-composer#//SWComponent",
+        "id": "03834e93-0d34-4e08-9ea4-44ad16bddeba",
+        "componentDescriptionId": "STMicroelectronics.stm32g5xx_hal_drivers.2.0.0$STMicroelectronics::Device:STM32 LL:VREFBUF@2.0.0#LL",
+        "label": "STM32 LL:VREFBUF",
         "expanded": true,
         "userAdded": false
       }
@@ -3990,6 +4023,17 @@ solution:
                   "mode": "",
                   "name": "mx_dts_init",
                   "peripheral": "DTS"
+                },
+                {
+                  "_foreignKey": "VREFBUF",
+                  "_rank": 8,
+                  "callable": true,
+                  "generated": true,
+                  "hw_instance": "VREFBUF",
+                  "layer": "HAL",
+                  "mode": "",
+                  "name": "mx_vrefbuf_init",
+                  "peripheral": "VREFBUF"
                 }
               ],
               "code_generation": {
@@ -5282,6 +5326,26 @@ solution:
           }
         }
       ],
+      "STMicroelectronics.stm32g5xx_hal_drivers.2.0.0$STMicroelectronics::Device:STM32CubeMX2 Config:VREFBUF@2.0.0#HAL CORE Init and VREFBUF": [
+        {
+          "index": 17,
+          "instanceId": "a508484d-0cea-4b6d-bcea-cd18060ebae5",
+          "entity": "peripheral.vrefbuf",
+          "settings": {
+            "parameters": {
+              "info": {
+                "labels": [],
+                "layer": "HAL",
+                "init_type": "called"
+              },
+              "basic": {
+                "mode": "INT_VOLTAGE_REF",
+                "voltage_scale": "2_9V"
+              }
+            }
+          }
+        }
+      ],
       "STMicroelectronics.stm32g5xx_hal_drivers.2.0.0$STMicroelectronics::Device:STM32 LL:GPIO@2.0.0#LL": [
         {
           "index": 0,
@@ -5700,6 +5764,7 @@ project:
     - component: STMicroelectronics::Device:STM32 HAL:TIM@2.0.0
     - component: STMicroelectronics::Device:STM32 HAL:TIM timebase template@2.0.0
     - component: STMicroelectronics::Device:STM32 HAL:timebases&TIM@2.0.0
+    - component: STMicroelectronics::Device:STM32 HAL:VREFBUF@2.0.0
     - component: STMicroelectronics::Device:STM32 HAL DRIVERS CORE:USB CORE DEF@2.0.0
     - component: STMicroelectronics::Device:STM32 HAL DRIVERS CORE:USB DRD@2.0.0
     - component: STMicroelectronics::Device:STM32 LL:ADC@2.0.0
@@ -5717,6 +5782,7 @@ project:
     - component: STMicroelectronics::Device:STM32 LL:SBS@2.0.0
     - component: STMicroelectronics::Device:STM32 LL:TIM@2.0.0
     - component: STMicroelectronics::Device:STM32 LL:UTILS@2.0.0
+    - component: STMicroelectronics::Device:STM32 LL:VREFBUF@2.0.0
     - component: STMicroelectronics::Device:STM32CubeMX2 Codegen:Generated Code@2.0.0
     - component: STMicroelectronics::Device:STM32CubeMX2 Config:ADC@2.0.0
     - component: STMicroelectronics::Device:STM32CubeMX2 Config:CORE@2.0.0
@@ -5730,6 +5796,7 @@ project:
     - component: STMicroelectronics::Device:STM32CubeMX2 Config:RCC@2.0.0
     - component: STMicroelectronics::Device:STM32CubeMX2 Config:System@2.0.0
     - component: STMicroelectronics::Device:STM32CubeMX2 Config:TIM@2.0.0
+    - component: STMicroelectronics::Device:STM32CubeMX2 Config:VREFBUF@2.0.0
     - component: STMicroelectronics::RTOS:FreeRTOS:Core@11.3.1
     - component: STMicroelectronics::RTOS:FreeRTOS:MemMang&Heap_4@11.3.1
     - component: STMicroelectronics::RTOS:STM32CubeMX2 Config:FreeRTOS@2.2.0

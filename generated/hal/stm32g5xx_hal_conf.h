@@ -734,7 +734,7 @@ extern "C" {
   * @{
   */
 /* ########################## HAL_VREFBUF Config ################################ */
-#define USE_HAL_VREFBUF_MODULE                  0U
+#define USE_HAL_VREFBUF_MODULE                  1U
 /**
   * @}
   */

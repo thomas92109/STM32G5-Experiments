@@ -1,7 +1,7 @@
 {
   "disclaimer": "Do not modify this file as it is used by STM32CubeMX2 to determine what and how to update your project with new configuration",
   "version": "1.0.0",
-  "timestamp": "2026-12-07T08:36:06.886Z",
+  "timestamp": "2026-12-08T08:40:09.584Z",
   "files": [
     {
       "fileGroup": "project_file",
@@ -39,7 +39,7 @@
       "fileGroup": "generated",
       "checksum": {
         "algo": "sha256",
-        "digest": "f0a410661680835354bfee01cb8e68aceb92fc79901b9cd8964d16df424106e4"
+        "digest": "049a63a98d57239a57a625e0637451d11c85518df5db2823a29bbfea911969b8"
       },
       "file": "cmake/components.cmake"
     },
@@ -303,7 +303,7 @@
       "fileGroup": "generated",
       "checksum": {
         "algo": "sha256",
-        "digest": "6bf45e015665d2ec0ce91c50eec5dee2469dcd2f453b3c9cf00851a01771bc93"
+        "digest": "8f0dec1075f0394b1d854fd90eb002d20c0ec76b9b8edac04507b4a33a8b9ccc"
       },
       "file": "generated/hal/mx_hal_def.h"
     },
@@ -351,7 +351,7 @@
       "fileGroup": "generated",
       "checksum": {
         "algo": "sha256",
-        "digest": "e270107162e10c20ff42a48c8a36eaf33e1284c169622a825ad8e3ea127a578d"
+        "digest": "e1e72e5c4d55c142bb78f2911b55f42074bb0f029aa38af921811869e96ed116"
       },
       "file": "generated/hal/mx_system.c"
     },
@@ -431,6 +431,22 @@
       "fileGroup": "generated",
       "checksum": {
         "algo": "sha256",
+        "digest": "7693270904a8d10c960653a92a12a11f4820d3f91fe3cd9df9746b99fff2c7f8"
+      },
+      "file": "generated/hal/mx_vrefbuf.c"
+    },
+    {
+      "fileGroup": "generated",
+      "checksum": {
+        "algo": "sha256",
+        "digest": "b350ec39c29d0aa1c1c66937cf87703f11a72effa9635471cd18f1e109fc7c29"
+      },
+      "file": "generated/hal/mx_vrefbuf.h"
+    },
+    {
+      "fileGroup": "generated",
+      "checksum": {
+        "algo": "sha256",
         "digest": "637103290e7076467f75629b61298dc0c1f8607e2952c535435770055354aae2"
       },
       "file": "generated/hal/Pre_Include_Global.h"
@@ -439,7 +455,7 @@
       "fileGroup": "generated",
       "checksum": {
         "algo": "sha256",
-        "digest": "c08ab32c7f7e222266381379f722404490efd8dd747c5174ed90c0d697b19225"
+        "digest": "7f80f2947aebb6645852e44645f8a338c5307faaeb3b89ec3aae6e5403cbd297"
       },
       "file": "generated/hal/stm32g5xx_hal_conf.h"
     },
@@ -455,7 +471,7 @@
       "fileGroup": "generated",
       "checksum": {
         "algo": "sha256",
-        "digest": "f53a579091cf57e82e59946fdc5d2f8c2d8377ae90f23e0fc502674674c34401"
+        "digest": "9c69dc807789b8e0a107ed5f06604995ad56b92726fb81e245ac889306862f02"
       },
       "file": "generated/hal/STM32_HAL_Driver_codegen.cmake"
     },
@@ -463,7 +479,7 @@
       "fileGroup": "generated",
       "checksum": {
         "algo": "sha256",
-        "digest": "38397b7bbf68efad356db6016047aa96cb74e72b56bf9947b2d61d6879482e44"
+        "digest": "0ec046cafb07302ca2adb92b87ed7092430f30eb20dfe1bbc5b37a02908e353f"
       },
       "file": "generated/hal/STM32_HAL_Driver_codegen.gpdsc"
     },

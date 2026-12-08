@@ -443,6 +443,9 @@ both conversions and DMA from the buffer start. TIM15, TIM26 and the DTS keep ru
 
 ### 15.4 CSV format (data port)
 
+Format until 2026-12-08 (VREF+ from VREFINT). Since VREFBUF, see §18.3: new column
+`vref_chk_mv` and `vref_mv` = VREFBUF voltage.
+
 On connect, and again after any data-port drop, the task sends a comment line and the column line:
 
 ```
@@ -606,3 +609,129 @@ Hardware results (2026-12-07, Windows 11, PySerial 3.5):
 
 Minimum free stack (bytes): debug: heartbeat 444, usb_log_tx 1 408, usb_data_tx 1 412, usb_mgr
 744, adc_tlm 628; release: 500, 1 528, 1 524, 868, 764. FreeRTOS heap `rtos=15400/15400`.
+
+## 18. VREFBUF 2.9 V as ADC reference (2026-12-08)
+
+User decisions (2026-12-08): VREF+ is driven by the internal voltage reference buffer at 2.9 V;
+the ADC conversions use that voltage, VREFINT is kept only as a plausibility check.
+
+### 18.1 Board modification (hardware)
+
+NUCLEO-G564RE (MB2067) schematic (provided by the user): STM32G564RET3 LQFP64 has separate
+VREF+ (pin 28) and VREF− (pin 29) pins. As delivered, **SB21** ties `VREFP_MCU` to `VDD_MCU`.
+**SB21 was removed by the user** (2026-12-08) on the board tested in §18.5: ST-LINK
+`0021002C3335511133363834`, MCU UID / USB serial `363733353434510E0030005A`. The board used
+for §15–§17 (USB serial `363733353434510F002B002F`, ST-LINK `0048004C3335511233363834`) is
+**not known to be modified**: do not run VREFBUF firmware on it before SB21 is removed. Unchanged: SB6 (`VREFP_MCU` to the external
+`VREFP` net) not fitted, must stay open; C12 100 nF + C13 1 µF on VREF+ (1.1 µF); SB25 ties
+VREF− to AGND; SB22 ties VDDA to VDD_MCU.
+
+**Never run firmware that enables VREFBUF with SB21 fitted** (the buffer would drive against
+VDD). Firmware without VREFBUF on a board without SB21 leaves VREF+ undriven (pulled down by
+VREFBUF in its reset state): ADC values are meaningless.
+
+### 18.2 Configuration and code
+
+| Area | Change | How |
+|---|---|---|
+| CubeMX2 | VREFBUF enabled; `basic/mode` = `INT_VOLTAGE_REF`, `basic/voltage_scale` = `2_9V` (allowed: 2_9V, 2_5V, 2_048V, 1_8V; modes EXT_VOLTAGE_REF, INT_VOLTAGE_REF, HOLD) [MX2] | CubeMX2 CLI (`peripherals enable --peripheral VREFBUF`, `sw-config set-parameter-value`, `project save`) |
+| Generated | `generated/hal/mx_vrefbuf.c/.h` (`mx_vrefbuf_init()`: clock on, `HAL_VREFBUF_SetConfig()`), call in `mx_system_init()` after `mx_dts_init()`, VREFBUF module in `stm32g5xx_hal_conf.h`, CMake/component lists | `pwsh tools/regenerate.ps1` |
+| `app/Src/adc_telemetry.c` | new first start-up step `STEP_VREFBUF_CHECK` (1; ADC steps renumbered 2..7): `HAL_VREFBUF_GetMode()` = internal, `LL_VREFBUF_IsVREFReady()` (through `HAL_VREFBUF_GetLLInstance()`; HAL2 has no ready getter), `HAL_VREFBUF_GetVoltageScale()` → nominal mV, `HAL_VREFBUF_GetTrimming()` for the header. Conversions use the nominal VREFBUF voltage; VREFINT only for `vref_chk_mv` | user code |
+
+Why the start-up check: the generated `mx_vrefbuf_init()` discards the result of
+`HAL_VREFBUF_SetConfig()`, which waits for VRR with a 1 ms timeout (`VREFBUF_TIMEOUT_VALUE`)
+[src]. Without a ready reference the ADC is not started; the failure is counted in the debug
+port `adc … sfail=<n>/1` and retried every second, USB and the other tasks keep running.
+The factory trimming value of the selected scale is loaded automatically
+(`stm32g5xx_hal_vrefbuf.c`, `HAL_VREFBUF_SetTrimming()` note) [src]; the firmware does not
+change it.
+
+Resource accounting (AGENTS.md §9.7): no DMA, no interrupt, no pins (VREF+ is a dedicated
+pin), no buffers; 8 B static RAM in `adc_telemetry.c`. Blocking: the HAL VRR wait (≤ 1 ms tick
+timeout, typ. 500 µs with 1.1 µF) once in `mx_system_init()` before the scheduler starts.
+NVIC table (§15.5) unchanged.
+
+Electrical limits, DS14920 Rev 1 §5.3.27 Table 82 "VREFBUF characteristics" (ST docs connector,
+CLI call, PDF read with poppler `pdftotext`) [doc]:
+
+| Parameter | VRS = 000 (2.9 V) | Note |
+|---|---|---|
+| VDDA, normal mode | **3.2 V min**, 3.3 V typ, 3.6 V max | other scales: 2.5 V → 2.8 V min; 2.048 V / 1.8 V → 2.5 V min |
+| VDDA, degraded mode | 2.5–3.2 V: output VDDA − 150 mV … VDDA, not accurately maintained | no status flag |
+| VREFBUF_OUT, 30 °C, 100 µA | 2.897 / 2.900 / 2.9045 V (characterization) | 2.5 V scale: 2.497 / 2.500 / 2.5045 V |
+| Temperature coefficient | Tcoeff(VREFINT) + 100 ppm/°C max (−40…140 °C) | |
+| Load capacitor | 0.5 / 1 / 1.5 µF, ESR ≤ 2 Ω | board: C12 + C13 = 1.1 µF ✔ |
+| Static load | ≤ 7 mA | ADC only here |
+| Start-up | 500 µs typ. at 1 µF (650 typ / 800 max at 1.5 µF) | HAL VRR timeout 1 ms tick ✔ |
+| IDDA(VREFBUF) | 15 µA typ at no load | |
+
+VDDA on this board ≈ 3.31 V (§15.7, VREFINT-derived while VREF+ = VDDA), so the margin to the
+3.2 V minimum is only **≈ 110 mV**. Below 3.2 V the 2.9 V output degrades silently;
+`vref_chk_mv` then falls below `vref_mv`. KNOWN_ISSUES #15.
+
+Errata (ES0656 Rev 1 via Errata Hunter, native MCP [MCP-errata]): no VREFBUF erratum; ADC
+2.6.1–2.6.5 unchanged (§15.2).
+
+### 18.3 CSV format
+
+```
+# adc_telemetry: ADC1 12-bit, TIM15 1000 seq/s, mean of 100 seq per line; VREF+=VREFBUF 2900mV trim=<n>; VREFINT_CAL=1514@3300mV (check only) TS_CAL1=812@30C TS_CAL2=1101@140C cal_valid=1; DTS TIM26 10 Hz
+t_ms,block,seq,vrefint_raw,vsense_raw,vddcore_raw,vref_mv,vref_chk_mv,vddcore_mv,t_adc_c,t_dts_c,dts_n,adc_ovr,dma_err,proc_ovr,restarts
+```
+
+| Column | Meaning |
+|---|---|
+| `vref_mv` | VREF+ used for every conversion: nominal VREFBUF voltage of the configured scale (2900) |
+| `vref_chk_mv` (new) | plausibility check: VREF+ estimated from VREFINT and its factory calibration (`VREFINT_CAL × 3300 / vrefint_raw`), not used for any conversion. Expect ≈ `vref_mv`; a large deviation means a reference problem (degraded VREFBUF, SB21 refitted, VREFINT drift) |
+| `vddcore_mv` | `vddcore_raw × vref_mv / 4095` |
+| `t_adc_c` | sensor data rescaled to the calibration reference (`vsense_raw × vref_mv / 3300`), then TS_CAL1/TS_CAL2 line |
+
+All other columns as in §15.4.
+
+### 18.4 Build and memory
+
+Build: 0 warnings (debug, release). A second regeneration left the working tree unchanged; clean
+rebuilds were bit-identical (debug `94F32BB2…3FC64C`, release `28C912E2…12ECCD`).
+
+| Build | Flash | RAM (static) |
+|---|---|---|
+| debug `-O0` | 98 736 B (18.8 %) | 54 420 B (47.5 %) |
+| release `-Os` | 57 920 B (11.0 %) | 54 380 B (47.4 %) |
+
+(+920 B / +392 B flash and +8 B RAM against §17: HAL VREFBUF driver, init and check.)
+
+### 18.5 Hardware results (2026-12-08)
+
+Board: NUCLEO-G564RE with SB21 removed (§18.1), ST-LINK target voltage 3.29 V (cubeprog), Windows
+11, PySerial 3.5. Images: debug `94F32BB2…3FC64C`, release `28C912E2…12ECCD` (§18.4), programmed
+with cubeprog (`program_stm32`, verify, `reset: auto`). The user accepted the 2.9 V scale with
+its 3.2 V VDDA minimum and ≈ 110 mV margin (2026-12-08, KNOWN_ISSUES #15).
+
+| Check | Debug image (60 s, 602 lines) | Release image (60 s, 601 lines) |
+|---|---|---|
+| VREFBUF start-up / ready | `adc … run=1 sfail=0/0`: STEP_VREFBUF_CHECK passed (internal mode, VRR set, scale 2.9 V); header `VREF+=VREFBUF 2900mV trim=28` | same, after the reset by programming |
+| `vref_chk_mv` (VREFINT-derived VREF+) | 2911.9 mV mean (2910.9…2912.8, sd 0.38) → +0.41 % vs 2900 | 2910.9 mV mean (2910.5…2911.5, sd 0.22) → +0.38 % |
+| `vddcore_mv` | 1364.2 mV (1361.4…1368.1) | 1364.7 mV (1363.5…1366.2) |
+| `t_adc_c` / `t_dts_c` | 33.19 / 32.81 °C, difference mean +0.37 °C (−0.23…+1.37) | 32.78 / 32.04 °C, mean +0.74 °C (−0.29…+0.89) |
+| ADC timing | `t_ms` step 100 ms, block step 1, seq step 100, no gaps; `per=100..100 lat=0`; DTS `per=100..100` | same |
+| Errors | `adc_ovr dma_err proc_ovr restarts` = 0; `ovr dmaerr povr to rst derr` = 0 | same |
+| Heartbeat | `miss=0 late=0ms`, line spacing 4957…5003 ms | `miss=0 late=0ms`, 4952…5004 ms |
+| USB | `usb inc=0 rec=0`, both ports `to=0 err=0 fault=0` | same |
+| USB identity (`tools/usb_ports.py`, exit 0) | `Spectral Labs` / `STM32G5 Telemetry`, serial `363733353434510E0030005A` (this board's UID), COM10 interface 0 debug "NUCLEO-G564RE Debug Log", COM9 interface 2 data "NUCLEO-G564RE ADC Telemetry", `strings` = `usb` | same |
+
+Minimum free stack (bytes): debug: heartbeat 468, usb_log_tx 1 376, usb_data_tx 1 380, usb_mgr
+744, adc_tlm 612; release: 500, 1 528, 1 532, 868, 748. FreeRTOS heap `rtos=15400/15400`.
+
+Assessment:
+
+- `vref_chk_mv` agrees with the 2.9 V reference within 0.4 %; the deviation is the combined
+  tolerance of VREFINT and its calibration, VREFBUF (2.897…2.9045 V) and the ADC. It would rise
+  to ≈ 3300 mV with SB21 fitted and fall below 2900 mV in VREFBUF degraded mode.
+- VDDCORE ≈ 1.364 V is plausible for the core regulator output (1.358 V on the other board with
+  VREF+ = VDDA, §15.7).
+- Analog and digital temperatures agree within 1.4 °C; the DTS reports whole degrees.
+- The stack minima of the USB TX tasks are 32 B lower than in §17 (longer CSV header, different
+  board); margins remain ≥ 1.3 KiB.
+- Not tested on hardware: the start-up failure path (it would need SB21 refitted, which must not
+  be combined with VREFBUF firmware); covered by code review only. Different board than §15–§17,
+  so absolute values (UID, COM10/COM9, VREFINT_CAL 1523, TS_CAL 815/1103) differ.

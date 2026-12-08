@@ -20,6 +20,7 @@ production use of this implementation; **E** = acceptable for this controlled Nu
 | 12 | Generated DMA node in undefined linker section `non_cacheable_area` (orphan) | I | harmless, see §12 |
 | 13 | USB VID/PID 0x1209:0x0001 is the pid.codes test PID: in-house testing only, not unique | **P** | approved 2026-12-07 for private in-house development; replace before any device leaves the lab (§13) |
 | 14 | Windows composite-device identification: generic COM friendly names, PySerial gaps | I | worked around by `tools/usb_ports.py` (reads the USB strings through the hub, §14) |
+| 15 | VREFBUF 2.9 V needs VDDA ≥ 3.2 V (DS14920): margin ≈ 110 mV on this board, degraded mode is silent; generated init ignores the VRR timeout | **E** | start-up check in `adc_telemetry.c`, `vref_chk_mv` column (§15) |
 
 **#9 details.** Issues #1–#3 apply to each port separately: a write timeout latches the fault of
 that port only (transfer semaphores are per endpoint, the write mutex per CDC instance; from the
@@ -227,3 +228,17 @@ change; the old instances remain as non-present devices); `DEVPKEY_Device_Manufa
 INF provider. Since 2026-12-07 `tools/usb_ports.py` reads the real manufacturer and product strings
 from the device descriptors through the parent hub. Details and the host-side workaround
 (`tools/usb_ports.py`): [usb-device-identity.md](usb-device-identity.md) §4.
+
+## 15. VREFBUF 2.9 V limits and generated initialization (E)
+
+- DS14920 Rev 1 Table 82 (PDF from the ST docs connector, read with poppler `pdftotext`): the
+  2.9 V scale needs **VDDA ≥ 3.2 V** (typ 3.3 V). VDDA on this board ≈ 3.31 V, margin ≈ 110 mV.
+  Between 2.5 V and 3.2 V VREFBUF runs in degraded mode (output VDDA − 150 mV … VDDA, not
+  accurately maintained) without any status flag; `vref_chk_mv` then falls below `vref_mv`.
+  **Accepted by the user on 2026-12-08** for this experimental platform (hardware test:
+  `vref_chk_mv` 2911 mV, baseline-configuration.md §18.5). The 2.5 V scale (VDDA ≥ 2.8 V,
+  margin ≈ 0.5 V) remains the robust alternative (one CubeMX2 parameter).
+- The generated `mx_vrefbuf_init()` ignores the `HAL_VREFBUF_SetConfig()` result (VRR timeout).
+  `adc_telemetry.c` checks mode, VRR and scale before starting the ADC
+  ([baseline-configuration.md](baseline-configuration.md) §18.2). Report to ST as a CubeMX2
+  generation issue.

@@ -569,7 +569,7 @@
     <condition id="HAL CORE Init and VREFBUF">
       <description>STMicroelectronics HAL VREFBUF Init dependencies</description>
       <require condition="HAL System Init"/>
-      <require Cclass="Device" Cgroup="STM32 LL" Csub="VREFBUF"/>
+      <require Cclass="Device" Cgroup="STM32 HAL" Csub="VREFBUF"/>
     </condition>
     <condition id="HAL CORE GPIO Init and OPAMP">
       <description>STMicroelectronics HAL OPAMP Init dependencies</description>
@@ -728,6 +728,13 @@
         <file category="header" name="mx_tim15.h" />
         <file category="source" name="mx_tim26.c" />
         <file category="header" name="mx_tim26.h" />
+      </files>
+    </component>
+    <component generator="stm32g5xx_hal_mx2codegen" Cclass="Device" Cgroup="STM32CubeMX2 Config" Csub="VREFBUF"   Cversion="2.0.0" condition="HAL CORE Init and VREFBUF">
+      <description>TO BE DEFINED</description>
+      <files>
+        <file category="source" name="mx_vrefbuf.c" />
+        <file category="header" name="mx_vrefbuf.h" />
       </files>
     </component>
   </components>

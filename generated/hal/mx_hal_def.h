@@ -39,6 +39,7 @@ extern "C" {
 #include "mx_tim6.h"
 #include "mx_tim15.h"
 #include "mx_tim26.h"
+#include "mx_vrefbuf.h"
 
 /* Exported types ------------------------------------------------------------*/
 /* Exported constants --------------------------------------------------------*/
@@ -118,6 +119,12 @@ extern "C" {
       As a result, no aliases are generated for mx_tim26_init
     ************************************************************* */
 
+  /* *************************************************************
+    VREFBUF: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_vrefbuf_init
+    ************************************************************* */
+
 /* ########################################################### */
 
 /* ########### Aliases to De-Initialization functions ########### */
@@ -186,6 +193,12 @@ extern "C" {
     TIM26: No software label has been defined for this peripheral instance
       in the STM32CubeMX2 configuration panel.
       As a result, no aliases are generated for mx_tim26_deinit
+    ************************************************************* */
+
+  /* *************************************************************
+    VREFBUF: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_vrefbuf_deinit
     ************************************************************* */
 
 /* ########################################################### */
